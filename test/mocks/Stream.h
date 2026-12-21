@@ -46,7 +46,7 @@ public:
     size_t print(char c) { return write(c); }
     size_t print(const char* str) { return write(str); }
 
-    size_t println(void)  { return 0; }
+    //size_t println(void)  { return 0; }
     
     // Decimal only: enough for code that serializes numbers.
     template <typename T> size_t printDecimal(T value)
