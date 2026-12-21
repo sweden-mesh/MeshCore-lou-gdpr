@@ -75,10 +75,9 @@ void signAdvert(std::vector<uint8_t> *payload, uint8_t pubOut[PUB_KEY_SIZE]) {
 } // namespace
 
 TEST(MQTTGdprChannel, HashtagKeysAreSha256OfTheName) {
-  const MQTTGdpr::ChannelKey test_jkg = MQTTGdpr::hashtagKey("#test-jkg");
-  EXPECT_EQ(fromHex("6738858a342255208e78f50eb27e6f84"),
-            std::vector<uint8_t>(test_jkg.key, test_jkg.key + 16));
-  EXPECT_EQ(0x98, test_jkg.hash);
+  const MQTTGdpr::ChannelKey testJkg = MQTTGdpr::hashtagKey("#test-jkg");
+  EXPECT_EQ(fromHex("6738858a342255208e78f50eb27e6f84"), std::vector<uint8_t>(testJkg.key, testJkg.key + 16));
+  EXPECT_EQ(0x98, testJkg.hash);
 
   // The built-in #wardriving key is exactly the derived one.
   const MQTTGdpr::ChannelKey wardriving = MQTTGdpr::hashtagKey("#wardriving");

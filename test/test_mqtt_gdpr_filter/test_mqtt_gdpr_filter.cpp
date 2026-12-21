@@ -195,7 +195,7 @@ TEST(MQTTGdprFilter, WardrivingFollowsOnlyItsOwnSwitch) {
   EXPECT_FALSE(kept(wardriving, MQTTGdpr::kWardriving));
 }
 
-TEST(MQTTGdprFilter, AChannelPacketNoKeyWasTriedForCountsAsPrivate) {
+TEST(MQTTGdprFilter, UnclassifiedChannelPacketCountsAsPrivate) {
   // factsFor() skips the MAC checks when no channel switch is set; if one is,
   // a packet left unclassified must not slip through as "not a channel".
   EXPECT_FALSE(kept(channel(ChannelClass::None), MQTTGdpr::kPrivateChannels));
