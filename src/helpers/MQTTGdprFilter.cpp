@@ -57,9 +57,9 @@ bool refreshChannelKeys(const char names[kMaxChannels][kChannelNameSize], Channe
   return true;
 }
 
-bool channelMatches(const ChannelKey &key, const uint8_t *payload, int payload_len) {
+bool channelMatches(const ChannelKey &key, const uint8_t *payload, int payloadLen) {
   // [channel hash][MAC][ciphertext]; Mesh::onRecvPacket needs at least this much.
-  if (payload == nullptr || payload_len <= 1 + CIPHER_MAC_SIZE || payload[0] != key.hash) {
+  if (payload == nullptr || payloadLen <= 1 + CIPHER_MAC_SIZE || payload[0] != key.hash) {
     return false;
   }
   // Same secret layout as a GroupChannel: the 16-byte key, zero padded.
@@ -67,54 +67,54 @@ bool channelMatches(const ChannelKey &key, const uint8_t *payload, int payload_l
   memset(secret, 0, sizeof(secret));
   memcpy(secret, key.key, sizeof(key.key));
   uint8_t data[MAX_PACKET_PAYLOAD];
-  return mesh::Utils::MACThenDecrypt(secret, data, payload + 1, payload_len - 1) > 0;
+  return mesh::Utils::MACThenDecrypt(secret, data, payload + 1, payloadLen - 1) > 0;
 }
 
-ChannelClass classifyChannel(const uint8_t *payload, int payload_len, const ChannelKeys *listed) {
-  if (channelMatches(kPublicKey, payload, payload_len)) return ChannelClass::Public;
+ChannelClass classifyChannel(const uint8_t *payload, int payloadLen, const ChannelKeys *listed) {
+  if (channelMatches(kPublicKey, payload, payloadLen)) return ChannelClass::Public;
   // Before the listed names, so #wardriving follows its own switch even if listed.
-  if (channelMatches(kWardrivingKey, payload, payload_len)) return ChannelClass::Wardriving;
+  if (channelMatches(kWardrivingKey, payload, payloadLen)) return ChannelClass::Wardriving;
   if (listed != nullptr) {
     for (uint8_t i = 0; i < listed->count && i < kMaxChannels; ++i) {
-      if (channelMatches(listed->keys[i], payload, payload_len)) return ChannelClass::Hashtag;
+      if (channelMatches(listed->keys[i], payload, payloadLen)) return ChannelClass::Hashtag;
     }
   }
   return ChannelClass::Private;
 }
 
-PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *own_pub_key,
+PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *ownPubKey,
                      const ChannelKeys *listed) {
   PacketFacts facts;
-  facts.payload_type = packet.getPayloadType();
-  if (facts.payload_type == kTypeGrpTxt || facts.payload_type == kTypeGrpData) {
+  facts.payloadType = packet.getPayloadType();
+  if (facts.payloadType == kTypeGrpTxt || facts.payloadType == kTypeGrpData) {
     if ((flags & kChannelFlags) != 0) {
       facts.channel = classifyChannel(packet.payload, packet.payload_len, listed);
     }
-  } else if (facts.payload_type == kTypeAdvert) {
+  } else if (facts.payloadType == kTypeAdvert) {
     // pub_key(32) + timestamp(4) + signature(64), then the app data's flags byte.
-    const int flags_at = PUB_KEY_SIZE + 4 + SIGNATURE_SIZE;
-    if (packet.payload_len > flags_at) {
-      const uint8_t adv_flags = packet.payload[flags_at];
-      facts.advert_type = adv_flags & 0x0F;
-      facts.advert_has_position = (adv_flags & ADV_LATLON_MASK) != 0;
+    const int flagsAt = PUB_KEY_SIZE + 4 + SIGNATURE_SIZE;
+    if (packet.payload_len > flagsAt) {
+      const uint8_t advFlags = packet.payload[flagsAt];
+      facts.advertType = advFlags & 0x0F;
+      facts.advertHasPosition = (advFlags & ADV_LATLON_MASK) != 0;
     }
-    facts.own_advert = own_pub_key != nullptr && packet.payload_len >= PUB_KEY_SIZE &&
-                       memcmp(packet.payload, own_pub_key, PUB_KEY_SIZE) == 0;
+    facts.ownAdvert = ownPubKey != nullptr && packet.payload_len >= PUB_KEY_SIZE &&
+                      memcmp(packet.payload, ownPubKey, PUB_KEY_SIZE) == 0;
   }
   return facts;
 }
 
-void stripPath(mesh::Packet *packet, uint8_t *raw, uint8_t *raw_len) {
+void stripPath(mesh::Packet *packet, uint8_t *raw, uint8_t *rawLen) {
   if (packet == nullptr) return;
   packet->path_len = 0;
-  if (raw != nullptr && raw_len != nullptr) *raw_len = packet->writeTo(raw);
+  if (raw != nullptr && rawLen != nullptr) *rawLen = packet->writeTo(raw);
 }
 
-void hashedOrigin(const uint8_t *pub_key, char *out, size_t out_size) {
-  if (out == nullptr || out_size == 0) return;
+void hashedOrigin(const uint8_t *pubKey, char *out, size_t outSize) {
+  if (out == nullptr || outSize == 0) return;
   out[0] = '\0';
-  if (pub_key == nullptr || out_size <= kHashedOriginLen) return;
-  mesh::Utils::toHex(out, pub_key, kHashedOriginLen / 2);
+  if (pubKey == nullptr || outSize <= kHashedOriginLen) return;
+  mesh::Utils::toHex(out, pubKey, kHashedOriginLen / 2);
 }
 
 } // namespace MQTTGdpr

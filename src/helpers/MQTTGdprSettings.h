@@ -7,7 +7,7 @@
 // Personal-data forwarding switches (`gdpr.*`). Pure helpers shared by the CLI,
 // the /mqtt.json serializer and the bridge; no Arduino or crypto dependencies.
 //
-// Each switch is one bit of MQTTPrefs::gdpr_flags. A set bit WITHHOLDS that kind
+// Each switch is one bit of MQTTPrefs::gdprFlags. A set bit WITHHOLDS that kind
 // of data from MQTT, so the all-zero default is the stock Observer and a node
 // that never touches these settings publishes exactly what it did before.
 // The main switches only set defaults: `gdpr enable` sets every standard bit
@@ -47,10 +47,10 @@ static const size_t kChannelNameSize = 24;
 struct Switch {
   const char *name; // CLI name after "gdpr."
   uint16_t flag;
-  bool withhold_when_on; // hash_names withholds when on; forward_* and broker_email when off
+  bool withholdWhenOn; // hash_names withholds when on; forward_* and broker_email when off
 };
 
-inline const Switch *switches(size_t *count_out) {
+inline const Switch *switches(size_t *countOut) {
   static const Switch kSwitches[] = {
     { "forward_public", kPublic, false },
     { "forward_hash_channels", kHashChannels, false },
@@ -68,7 +68,7 @@ inline const Switch *switches(size_t *count_out) {
     { "extra.forward_trace", kTrace, false },
     { "extra.forward_discovery", kDiscovery, false },
   };
-  if (count_out != nullptr) *count_out = sizeof(kSwitches) / sizeof(kSwitches[0]);
+  if (countOut != nullptr) *countOut = sizeof(kSwitches) / sizeof(kSwitches[0]);
   return kSwitches;
 }
 
@@ -85,11 +85,11 @@ inline const Switch *findSwitch(const char *name, size_t len) {
 // The value `get gdpr.<name>` reports: "on" or "off" in the switch's own sense.
 inline bool switchIsOn(const Switch &sw, uint16_t flags) {
   const bool withheld = (flags & sw.flag) != 0;
-  return sw.withhold_when_on ? withheld : !withheld;
+  return sw.withholdWhenOn ? withheld : !withheld;
 }
 
 inline uint16_t setSwitch(uint16_t flags, const Switch &sw, bool on) {
-  const bool withhold = sw.withhold_when_on ? on : !on;
+  const bool withhold = sw.withholdWhenOn ? on : !on;
   return withhold ? static_cast<uint16_t>(flags | sw.flag) : static_cast<uint16_t>(flags & ~sw.flag);
 }
 
@@ -104,10 +104,10 @@ enum class GroupState : uint8_t { Off, Partial, On };
 
 // `get gdpr` / `get gdpr.extra`: on when the whole group withholds, off when
 // none of it does, partial in between.
-inline GroupState groupState(uint16_t flags, uint16_t group_mask) {
-  const uint16_t set = flags & group_mask;
+inline GroupState groupState(uint16_t flags, uint16_t groupMask) {
+  const uint16_t set = flags & groupMask;
   if (set == 0) return GroupState::Off;
-  return set == group_mask ? GroupState::On : GroupState::Partial;
+  return set == groupMask ? GroupState::On : GroupState::Partial;
 }
 
 inline const char *groupStateName(GroupState state) {
@@ -122,18 +122,18 @@ inline const char *groupStateName(GroupState state) {
 }
 
 // `gdpr enable|disable` and `gdpr.extra enable|disable` touch only their group.
-inline uint16_t setGroup(uint16_t flags, uint16_t group_mask, bool enable) {
-  return enable ? static_cast<uint16_t>(flags | group_mask) : static_cast<uint16_t>(flags & ~group_mask);
+inline uint16_t setGroup(uint16_t flags, uint16_t groupMask, bool enable) {
+  return enable ? static_cast<uint16_t>(flags | groupMask) : static_cast<uint16_t>(flags & ~groupMask);
 }
 
-inline size_t trimmedLength(const char *value, const char **begin_out) {
+inline size_t trimmedLength(const char *value, const char **beginOut) {
   const char *begin = value;
   while (*begin == ' ' || *begin == '\t')
     begin++;
   const char *end = begin + strlen(begin);
   while (end > begin && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n'))
     end--;
-  *begin_out = begin;
+  *beginOut = begin;
   return static_cast<size_t>(end - begin);
 }
 
@@ -145,27 +145,27 @@ inline bool tokenIs(const char *value, const char *token) {
 }
 
 // "enable"/"disable" for the main switches, "on"/"off" for the others.
-inline bool parseEnable(const char *value, bool *enable_out) {
-  if (enable_out == nullptr) return false;
+inline bool parseEnable(const char *value, bool *enableOut) {
+  if (enableOut == nullptr) return false;
   if (tokenIs(value, "enable")) {
-    *enable_out = true;
+    *enableOut = true;
     return true;
   }
   if (tokenIs(value, "disable")) {
-    *enable_out = false;
+    *enableOut = false;
     return true;
   }
   return false;
 }
 
-inline bool parseOnOff(const char *value, bool *on_out) {
-  if (on_out == nullptr) return false;
+inline bool parseOnOff(const char *value, bool *onOut) {
+  if (onOut == nullptr) return false;
   if (tokenIs(value, "on")) {
-    *on_out = true;
+    *onOut = true;
     return true;
   }
   if (tokenIs(value, "off")) {
-    *on_out = false;
+    *onOut = false;
     return true;
   }
   return false;
@@ -189,7 +189,7 @@ inline bool channelNameValid(const char *name) {
 // valid name once the '#' is added; a repeated name is stored once. Unused
 // entries are zeroed. Leaves `names` untouched on failure.
 inline bool parseChannelList(const char *input, char names[kMaxChannels][kChannelNameSize],
-                             size_t *count_out) {
+                             size_t *countOut) {
   if (input == nullptr || names == nullptr) return false;
   const char *begin = nullptr;
   const size_t len = trimmedLength(input, &begin);
@@ -214,10 +214,10 @@ inline bool parseChannelList(const char *input, char names[kMaxChannels][kChanne
 
       char name[kChannelNameSize + 1];
       size_t n = static_cast<size_t>(te - tb);
-      const bool has_hash = n > 0 && *tb == '#';
-      if (n == 0 || n + (has_hash ? 0 : 1) >= kChannelNameSize) return false;
+      const bool hasHash = n > 0 && *tb == '#';
+      if (n == 0 || n + (hasHash ? 0 : 1) >= kChannelNameSize) return false;
       size_t pos = 0;
-      if (!has_hash) name[pos++] = '#';
+      if (!hasHash) name[pos++] = '#';
       memcpy(name + pos, tb, n);
       name[pos + n] = '\0';
       if (!channelNameValid(name)) return false;
@@ -237,21 +237,21 @@ inline bool parseChannelList(const char *input, char names[kMaxChannels][kChanne
   }
 
   memcpy(names, parsed, sizeof(parsed));
-  if (count_out != nullptr) *count_out = count;
+  if (countOut != nullptr) *countOut = count;
   return true;
 }
 
 // "#a,#b" for `get gdpr.channels`; empty string for an empty list. Returns
-// false (and an empty string) if out_size cannot hold the whole list.
-inline bool formatChannelList(const char names[kMaxChannels][kChannelNameSize], char *out, size_t out_size) {
-  if (out == nullptr || out_size == 0) return false;
+// false (and an empty string) if outSize cannot hold the whole list.
+inline bool formatChannelList(const char names[kMaxChannels][kChannelNameSize], char *out, size_t outSize) {
+  if (out == nullptr || outSize == 0) return false;
   out[0] = '\0';
   size_t used = 0;
   for (size_t i = 0; i < kMaxChannels; ++i) {
     if (names[i][0] == '\0') continue;
     const size_t n = strlen(names[i]);
     const size_t need = n + (used > 0 ? 1 : 0);
-    if (used + need >= out_size) {
+    if (used + need >= outSize) {
       out[0] = '\0';
       return false;
     }

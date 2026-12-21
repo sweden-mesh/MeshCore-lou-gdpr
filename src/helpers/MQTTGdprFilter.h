@@ -24,11 +24,11 @@ namespace MQTTGdpr {
 enum class ChannelClass : uint8_t { None, Public, Wardriving, Hashtag, Private };
 
 struct PacketFacts {
-  uint8_t payload_type = 0;
+  uint8_t payloadType = 0;
   ChannelClass channel = ChannelClass::None; // payload types 5 and 6 only
-  uint8_t advert_type = 0;                   // ADV_TYPE_* of an advert's app data
-  bool advert_has_position = false;
-  bool own_advert = false; // the advert carries this observer's key
+  uint8_t advertType = 0;                    // ADV_TYPE_* of an advert's app data
+  bool advertHasPosition = false;
+  bool ownAdvert = false; // the advert carries this observer's key
 };
 
 static const uint8_t kStripPath = 1u << 0;   // path_len 0, path gone from raw and JSON
@@ -71,17 +71,17 @@ inline bool channelWithheld(ChannelClass channel, uint16_t flags) {
 }
 
 inline bool payloadWithheld(const PacketFacts &facts, uint16_t flags) {
-  switch (facts.payload_type) {
+  switch (facts.payloadType) {
   case kTypeGrpTxt:
   case kTypeGrpData:
     return channelWithheld(facts.channel, flags);
   case kTypeAdvert:
     // The observer's own advert always goes out: an observer that hides its
     // own position should not advertise one.
-    if (facts.own_advert) return false;
-    if (facts.advert_type == kAdvertChat && (flags & kCompanionAdverts) != 0) return true;
-    return facts.advert_has_position && (flags & kPositions) != 0 &&
-           (facts.advert_type == kAdvertChat || facts.advert_type == kAdvertSensor);
+    if (facts.ownAdvert) return false;
+    if (facts.advertType == kAdvertChat && (flags & kCompanionAdverts) != 0) return true;
+    return facts.advertHasPosition && (flags & kPositions) != 0 &&
+           (facts.advertType == kAdvertChat || facts.advertType == kAdvertSensor);
   case kTypeTxtMsg:
   case kTypeAnonReq:
   case kTypeAck:
@@ -150,26 +150,26 @@ const ChannelKey &wardrivingKey();
 
 // True when a GRP_TXT/GRP_DATA payload ([channel hash][MAC][ciphertext])
 // carries this key's hash and its MAC verifies, as Mesh::onRecvPacket checks it.
-bool channelMatches(const ChannelKey &key, const uint8_t *payload, int payload_len);
+bool channelMatches(const ChannelKey &key, const uint8_t *payload, int payloadLen);
 
-ChannelClass classifyChannel(const uint8_t *payload, int payload_len, const ChannelKeys *listed);
+ChannelClass classifyChannel(const uint8_t *payload, int payloadLen, const ChannelKeys *listed);
 
-// Facts of `packet` for `flags`. `own_pub_key` (32 bytes) may be null.
-PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *own_pub_key,
+// Facts of `packet` for `flags`. `ownPubKey` (32 bytes) may be null.
+PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *ownPubKey,
                      const ChannelKeys *listed);
 
 // kStripPath, applied to a queued copy: path_len 0 in the packet, and `raw`
 // (at least MAX_TRANS_UNIT bytes) rewritten as the stripped packet's wire bytes,
-// `raw_len` to match. Re-serializing, rather than cutting the path out of the
+// `rawLen` to match. Re-serializing, rather than cutting the path out of the
 // radio's bytes, keeps raw, len and the JSON path consistent with the copy even
 // when the captured bytes are not what the packet's path_len announces. The
 // packet hash does not cover the path (except a TRACE's, which decide() drops
 // instead), so it is unchanged. `raw` may be null.
-void stripPath(mesh::Packet *packet, uint8_t *raw, uint8_t *raw_len);
+void stripPath(mesh::Packet *packet, uint8_t *raw, uint8_t *rawLen);
 
 // kStripOrigin: `origin` becomes the first 6 bytes of the node key as 12
 // uppercase hex characters, the same digits that start `origin_id`.
 static const size_t kHashedOriginLen = 12;
-void hashedOrigin(const uint8_t *pub_key, char *out, size_t out_size);
+void hashedOrigin(const uint8_t *pubKey, char *out, size_t outSize);
 
 } // namespace MQTTGdpr

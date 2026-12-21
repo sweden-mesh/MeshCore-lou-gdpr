@@ -156,9 +156,9 @@ static std::string claimsOf(const char *token) {
 
 TEST(JWTHelper, GdprBrokerEmailOffDropsOnlyTheEmailClaim) {
   const Case &c = kCases[1]; // all_claims
-  char with_email[kTokenBufSize];
-  ASSERT_TRUE(mint(c, with_email, sizeof(with_email), MQTTGdpr::brokerEmail(0, c.email)));
-  EXPECT_STREQ(c.expected, with_email);
+  char withEmail[kTokenBufSize];
+  ASSERT_TRUE(mint(c, withEmail, sizeof(withEmail), MQTTGdpr::brokerEmail(0, c.email)));
+  EXPECT_STREQ(c.expected, withEmail);
 
   char without[kTokenBufSize];
   ASSERT_TRUE(mint(c, without, sizeof(without), MQTTGdpr::brokerEmail(MQTTGdpr::kBrokerEmail, c.email)));
@@ -167,7 +167,7 @@ TEST(JWTHelper, GdprBrokerEmailOffDropsOnlyTheEmailClaim) {
   EXPECT_EQ(std::string::npos, claims.find(c.email)) << claims;
   EXPECT_NE(std::string::npos, claims.find(std::string("\"owner\":\"") + c.owner)) << claims;
   EXPECT_NE(std::string::npos, claims.find("\"client\":")) << claims;
-  EXPECT_NE(std::string::npos, claimsOf(with_email).find(c.email));
+  EXPECT_NE(std::string::npos, claimsOf(withEmail).find(c.email));
 
   // Other switches leave the email alone; an unset email stays unset.
   EXPECT_STREQ(c.email, MQTTGdpr::brokerEmail(MQTTGdpr::kAllMask & ~MQTTGdpr::kBrokerEmail, c.email));

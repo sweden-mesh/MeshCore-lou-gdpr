@@ -18,12 +18,12 @@ std::string hex(const uint8_t *data, size_t len) {
 }
 
 // A packet as the radio delivers it: header, optional transport codes, path, payload.
-mesh::Packet makePacket(uint8_t payload_type, uint8_t route, uint8_t path_len, std::vector<uint8_t> payload) {
+mesh::Packet makePacket(uint8_t payloadType, uint8_t route, uint8_t pathLen, std::vector<uint8_t> payload) {
   mesh::Packet p;
-  p.header = static_cast<uint8_t>((payload_type << PH_TYPE_SHIFT) | route);
+  p.header = static_cast<uint8_t>((payloadType << PH_TYPE_SHIFT) | route);
   p.transport_codes[0] = 0x1234;
   p.transport_codes[1] = 0x5678;
-  p.path_len = path_len;
+  p.path_len = pathLen;
   for (int i = 0; i < MAX_PATH_SIZE; ++i)
     p.path[i] = static_cast<uint8_t>(0xA0 + i);
   p.payload_len = static_cast<uint16_t>(payload.size());
@@ -51,7 +51,7 @@ std::string hashOf(const mesh::Packet &p) {
 // The arguments MQTTMessageBuilder::buildPacketJSONFromRaw derives from the
 // queued copy, for an rx packet.
 JsonDocument packetJson(const mesh::Packet &p, const Wire &w, float snr, float rssi, float score) {
-  const bool has_path = p.isRouteDirect() && p.getPathHashCount() > 0;
+  const bool hasPath = p.isRouteDirect() && p.getPathHashCount() > 0;
   const std::string raw = hex(w.raw, w.len);
   const std::string hash = hashOf(p);
   char buffer[2048];
@@ -59,8 +59,8 @@ JsonDocument packetJson(const mesh::Packet &p, const Wire &w, float snr, float r
   const int n = MQTTPayloadBuilder::buildPacketMessage(
       scratch, "origin", "ID", "ts", "rx", "12:00:00", "01/01/2027", w.len, p.getPayloadType(),
       p.isRouteDirect() ? "D" : "F", p.payload_len, raw.c_str(), snr, static_cast<int>(rssi), score,
-      hash.c_str(), has_path ? p.path : nullptr, has_path ? p.getPathHashCount() : 0,
-      has_path ? p.getPathHashSize() : 0, MAX_PATH_SIZE, buffer, sizeof(buffer));
+      hash.c_str(), hasPath ? p.path : nullptr, hasPath ? p.getPathHashCount() : 0,
+      hasPath ? p.getPathHashSize() : 0, MAX_PATH_SIZE, buffer, sizeof(buffer));
   JsonDocument doc;
   EXPECT_GT(n, 0);
   deserializeJson(doc, buffer);
@@ -79,7 +79,7 @@ std::vector<uint8_t> somePayload() {
 TEST(MQTTGdprStrip, FloodPathLeavesRawAndLenButNotTheHash) {
   mesh::Packet p = makePacket(PAYLOAD_TYPE_GRP_TXT, ROUTE_TYPE_FLOOD, 3, somePayload());
   Wire w = wireOf(p);
-  const std::string hash_before = hashOf(p);
+  const std::string hashBefore = hashOf(p);
   ASSERT_EQ(2 + 3 + 40, w.len);
 
   MQTTGdpr::stripPath(&p, w.raw, &w.len);
@@ -87,12 +87,12 @@ TEST(MQTTGdprStrip, FloodPathLeavesRawAndLenButNotTheHash) {
   EXPECT_EQ(2 + 40, w.len);
   const Wire expected = wireOf(p);
   EXPECT_EQ(hex(expected.raw, expected.len), hex(w.raw, w.len));
-  EXPECT_EQ(hash_before, hashOf(p));
+  EXPECT_EQ(hashBefore, hashOf(p));
 
   JsonDocument doc = packetJson(p, w, -7.5f, -101.0f, 0.5f);
   EXPECT_EQ("42", doc["len"].as<std::string>());
   EXPECT_EQ(hex(w.raw, w.len), doc["raw"].as<std::string>());
-  EXPECT_EQ(hash_before, doc["hash"].as<std::string>());
+  EXPECT_EQ(hashBefore, doc["hash"].as<std::string>());
   EXPECT_FALSE(doc["path"].is<JsonArray>());
 }
 
@@ -104,7 +104,7 @@ TEST(MQTTGdprStrip, DirectPathWithTransportCodesAndTwoByteHashes) {
   JsonDocument before = packetJson(p, w, -7.5f, -101.0f, 0.5f);
   ASSERT_TRUE(before["path"].is<JsonArray>());
   EXPECT_EQ(2u, before["path"].as<JsonArray>().size());
-  const std::string hash_before = hashOf(p);
+  const std::string hashBefore = hashOf(p);
 
   MQTTGdpr::stripPath(&p, w.raw, &w.len);
   EXPECT_EQ(1 + 4 + 1 + 40, w.len);
@@ -114,7 +114,7 @@ TEST(MQTTGdprStrip, DirectPathWithTransportCodesAndTwoByteHashes) {
 
   JsonDocument doc = packetJson(p, w, -7.5f, -101.0f, 0.5f);
   EXPECT_FALSE(doc["path"].is<JsonArray>());
-  EXPECT_EQ(hash_before, doc["hash"].as<std::string>());
+  EXPECT_EQ(hashBefore, doc["hash"].as<std::string>());
   EXPECT_EQ("46", doc["len"].as<std::string>());
   EXPECT_EQ("D", doc["route"].as<std::string>());
 }
@@ -178,9 +178,9 @@ TEST(MQTTGdprStrip, HashedOriginIsTheKeyPrefix) {
   MQTTGdpr::hashedOrigin(key, origin, sizeof(origin));
   EXPECT_STREQ("F4F3F2F1F0EF", origin);
   // The same digits that start origin_id.
-  char origin_id[65];
-  mesh::Utils::toHex(origin_id, key, PUB_KEY_SIZE);
-  EXPECT_EQ(0, strncmp(origin, origin_id, MQTTGdpr::kHashedOriginLen));
+  char originId[65];
+  mesh::Utils::toHex(originId, key, PUB_KEY_SIZE);
+  EXPECT_EQ(0, strncmp(origin, originId, MQTTGdpr::kHashedOriginLen));
 
   char small[12];
   MQTTGdpr::hashedOrigin(key, small, sizeof(small));

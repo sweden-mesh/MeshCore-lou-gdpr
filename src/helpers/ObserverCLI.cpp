@@ -436,10 +436,10 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
       strcpy(reply, "Error: use enable or disable");
     } else {
       const uint16_t group = extra ? MQTTGdpr::kExtraMask : MQTTGdpr::kStandardMask;
-      _mqtt_prefs.gdpr_flags = MQTTGdpr::setGroup(_mqtt_prefs.gdpr_flags, group, enable);
+      _mqtt_prefs.gdprFlags = MQTTGdpr::setGroup(_mqtt_prefs.gdprFlags, group, enable);
       if (!persistObserverPrefs(reply)) return true;
       sprintf(reply, "OK - %s %s", extra ? "gdpr.extra" : "gdpr",
-              MQTTGdpr::groupStateName(MQTTGdpr::groupState(_mqtt_prefs.gdpr_flags, group)));
+              MQTTGdpr::groupStateName(MQTTGdpr::groupState(_mqtt_prefs.gdprFlags, group)));
     }
   } else if (memcmp(config, "gdpr.channels", 13) == 0 && (config[13] == '\0' || config[13] == ' ')) {
     // Names only; the bridge derives sha256("#name")[0:16] when the list changes.
@@ -449,20 +449,20 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
       sprintf(reply, "Error: up to %u hashtag names, comma separated, max %u chars each",
               (unsigned)MQTTGdpr::kMaxChannels, (unsigned)(MQTTGdpr::kChannelNameSize - 1));
     } else {
-      memcpy(_mqtt_prefs.gdpr_channels, names, sizeof(_mqtt_prefs.gdpr_channels));
+      memcpy(_mqtt_prefs.gdprChannels, names, sizeof(_mqtt_prefs.gdprChannels));
       if (!persistObserverPrefs(reply)) return true;
       sprintf(reply, "OK - %u gdpr channel%s", (unsigned)count, count == 1 ? "" : "s");
     }
   } else if (memcmp(config, "gdpr.", 5) == 0) {
-    const size_t name_len = cliKeyLength(&config[5]);
-    const MQTTGdpr::Switch *sw = MQTTGdpr::findSwitch(&config[5], name_len);
+    const size_t nameLen = cliKeyLength(&config[5]);
+    const MQTTGdpr::Switch *sw = MQTTGdpr::findSwitch(&config[5], nameLen);
     bool on = false;
     if (sw == nullptr) {
       strcpy(reply, "Error: unknown gdpr setting");
-    } else if (config[5 + name_len] != ' ' || !MQTTGdpr::parseOnOff(&config[6 + name_len], &on)) {
+    } else if (config[5 + nameLen] != ' ' || !MQTTGdpr::parseOnOff(&config[6 + nameLen], &on)) {
       strcpy(reply, "Error: use on or off");
     } else {
-      _mqtt_prefs.gdpr_flags = MQTTGdpr::setSwitch(_mqtt_prefs.gdpr_flags, *sw, on);
+      _mqtt_prefs.gdprFlags = MQTTGdpr::setSwitch(_mqtt_prefs.gdprFlags, *sw, on);
       if (!persistObserverPrefs(reply)) return true;
       strcpy(reply, "OK");
     }
@@ -1082,7 +1082,7 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
     MQTTBridge::getEffectiveMqttOrigin(_callbacks->getObserverNodeName(), &_mqtt_prefs, effective_origin, sizeof(effective_origin));
     // The CLI has no node key; say that the topics carry its prefix instead.
     sprintf(reply,
-            (_mqtt_prefs.gdpr_flags & MQTTGdpr::kHashNames)
+            (_mqtt_prefs.gdprFlags & MQTTGdpr::kHashNames)
                 ? "> %s (published as key prefix: gdpr.extra.hash_names on)"
                 : "> %s",
             effective_origin);
@@ -1135,19 +1135,19 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
       sprintf(reply, "> %s", _mqtt_prefs.webconfig_autostart ? "on" : "off");
     }
   } else if (memcmp(config, "gdpr", 4) == 0 && (config[4] == '.' || cliKeyLength(config) == 4)) {
-    const size_t key_len = cliKeyLength(config);
-    if (key_len == 4 || (key_len == 10 && memcmp(config, "gdpr.extra", 10) == 0)) {
-      const uint16_t group = key_len == 4 ? MQTTGdpr::kStandardMask : MQTTGdpr::kExtraMask;
-      sprintf(reply, "> %s", MQTTGdpr::groupStateName(MQTTGdpr::groupState(_mqtt_prefs.gdpr_flags, group)));
-    } else if (key_len == 13 && memcmp(config, "gdpr.channels", 13) == 0) {
+    const size_t keyLen = cliKeyLength(config);
+    if (keyLen == 4 || (keyLen == 10 && memcmp(config, "gdpr.extra", 10) == 0)) {
+      const uint16_t group = keyLen == 4 ? MQTTGdpr::kStandardMask : MQTTGdpr::kExtraMask;
+      sprintf(reply, "> %s", MQTTGdpr::groupStateName(MQTTGdpr::groupState(_mqtt_prefs.gdprFlags, group)));
+    } else if (keyLen == 13 && memcmp(config, "gdpr.channels", 13) == 0) {
       strcpy(reply, "> ");
-      if (!MQTTGdpr::formatChannelList(_mqtt_prefs.gdpr_channels, &reply[2], 160 - 2)) {
+      if (!MQTTGdpr::formatChannelList(_mqtt_prefs.gdprChannels, &reply[2], 160 - 2)) {
         strcpy(reply, "> (list too long to show)");
       } else if (reply[2] == '\0') {
         strcpy(reply, "> none");
       }
-    } else if (const MQTTGdpr::Switch *sw = MQTTGdpr::findSwitch(&config[5], key_len - 5)) {
-      sprintf(reply, "> %s", MQTTGdpr::switchIsOn(*sw, _mqtt_prefs.gdpr_flags) ? "on" : "off");
+    } else if (const MQTTGdpr::Switch *sw = MQTTGdpr::findSwitch(&config[5], keyLen - 5)) {
+      sprintf(reply, "> %s", MQTTGdpr::switchIsOn(*sw, _mqtt_prefs.gdprFlags) ? "on" : "off");
     } else {
       strcpy(reply, "Error: unknown gdpr setting");
     }

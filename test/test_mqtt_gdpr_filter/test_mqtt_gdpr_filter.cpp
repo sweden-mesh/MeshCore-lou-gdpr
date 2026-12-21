@@ -9,23 +9,23 @@ using MQTTGdpr::PacketFacts;
 
 namespace {
 
-PacketFacts type(uint8_t payload_type) {
+PacketFacts type(uint8_t payloadType) {
   PacketFacts f;
-  f.payload_type = payload_type;
+  f.payloadType = payloadType;
   return f;
 }
 
-PacketFacts channel(ChannelClass c, uint8_t payload_type = MQTTGdpr::kTypeGrpTxt) {
-  PacketFacts f = type(payload_type);
+PacketFacts channel(ChannelClass c, uint8_t payloadType = MQTTGdpr::kTypeGrpTxt) {
+  PacketFacts f = type(payloadType);
   f.channel = c;
   return f;
 }
 
-PacketFacts advert(uint8_t adv_type, bool position, bool own = false) {
+PacketFacts advert(uint8_t advType, bool position, bool own = false) {
   PacketFacts f = type(MQTTGdpr::kTypeAdvert);
-  f.advert_type = adv_type;
-  f.advert_has_position = position;
-  f.own_advert = own;
+  f.advertType = advType;
+  f.advertHasPosition = position;
+  f.ownAdvert = own;
   return f;
 }
 
@@ -75,10 +75,10 @@ std::vector<Case> everyKind() {
 // Exactly the labels in `dropped` go, everything else is kept.
 void expectDrops(uint16_t flags, std::vector<std::string> dropped) {
   for (const Case &c : everyKind()) {
-    bool should_drop = false;
+    bool shouldDrop = false;
     for (const std::string &d : dropped)
-      should_drop = should_drop || d == c.label;
-    EXPECT_EQ(!should_drop, kept(c.facts, flags)) << c.label << " flags=0x" << std::hex << flags;
+      shouldDrop = shouldDrop || d == c.label;
+    EXPECT_EQ(!shouldDrop, kept(c.facts, flags)) << c.label << " flags=0x" << std::hex << flags;
   }
 }
 
@@ -135,13 +135,13 @@ TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
   // Back on on its own; the rest of the group stays off.
   const MQTTGdpr::Switch *pub = MQTTGdpr::findSwitch("forward_public", 14);
   ASSERT_NE(nullptr, pub);
-  const uint16_t public_back = MQTTGdpr::setSwitch(enabled, *pub, true);
-  EXPECT_TRUE(kept(channel(ChannelClass::Public), public_back));
-  EXPECT_FALSE(kept(channel(ChannelClass::Private), public_back));
-  EXPECT_FALSE(kept(type(MQTTGdpr::kTypeTxtMsg), public_back));
+  const uint16_t publicBack = MQTTGdpr::setSwitch(enabled, *pub, true);
+  EXPECT_TRUE(kept(channel(ChannelClass::Public), publicBack));
+  EXPECT_FALSE(kept(channel(ChannelClass::Private), publicBack));
+  EXPECT_FALSE(kept(type(MQTTGdpr::kTypeTxtMsg), publicBack));
   // Extra kinds were never touched by the main switch.
-  EXPECT_TRUE(kept(channel(ChannelClass::Wardriving), public_back));
-  EXPECT_TRUE(kept(type(MQTTGdpr::kTypeTrace), public_back));
+  EXPECT_TRUE(kept(channel(ChannelClass::Wardriving), publicBack));
+  EXPECT_TRUE(kept(type(MQTTGdpr::kTypeTrace), publicBack));
 }
 
 TEST(MQTTGdprFilter, ExtraGroupIsIndependentOfTheMainSwitch) {
@@ -173,8 +173,8 @@ TEST(MQTTGdprFilter, ExtraGroupIsIndependentOfTheMainSwitch) {
 }
 
 TEST(MQTTGdprFilter, OwnAdvertIsAlwaysKept) {
-  const PacketFacts own_chat = advert(MQTTGdpr::kAdvertChat, true, true);
-  EXPECT_TRUE(kept(own_chat, MQTTGdpr::kAllMask));
+  const PacketFacts ownChat = advert(MQTTGdpr::kAdvertChat, true, true);
+  EXPECT_TRUE(kept(ownChat, MQTTGdpr::kAllMask));
   EXPECT_TRUE(kept(advert(kRepeater, true, true), MQTTGdpr::kAllMask));
   EXPECT_FALSE(kept(advert(MQTTGdpr::kAdvertChat, true, false), MQTTGdpr::kPositions));
 }

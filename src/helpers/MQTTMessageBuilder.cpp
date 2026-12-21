@@ -65,7 +65,7 @@ int MQTTMessageBuilder::buildStatusMessage(
   bool* crash_included,
   const char* selfheal, int selfheal_n,
   const char* role,
-  uint16_t gdpr_flags
+  uint16_t gdprFlags
 ) {
   return MQTTPayloadBuilder::buildStatusMessage(
       doc, origin, origin_id, model, firmware_version, radio, client_version,
@@ -73,7 +73,7 @@ int MQTTMessageBuilder::buildStatusMessage(
       queue_len, noise_floor, tx_air_secs, rx_air_secs, recv_errors, internal_heap,
       packets_sent, packets_received, repeat, conn_health, heap_min, reset_reason,
       crash_json, crash_included,
-      selfheal, selfheal_n, role, gdpr_flags);
+      selfheal, selfheal_n, role, gdprFlags);
 }
 
 int MQTTMessageBuilder::buildPacketMessage(

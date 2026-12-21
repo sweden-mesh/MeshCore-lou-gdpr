@@ -847,10 +847,10 @@ TEST(MQTTPrefsSerializer, WebConfigAutostartRoundTripsDefaultsOffAndRepairs) {
 
 TEST(MQTTPrefsSerializer, GdprRoundTripsDefaultsOffAndRepairs) {
   MQTTPrefs source = defaults();
-  EXPECT_EQ(0, source.gdpr_flags);
-  source.gdpr_flags = MQTTGdpr::kStandardMask | MQTTGdpr::kPath;
-  strcpy(source.gdpr_channels[0], "#alpha");
-  strcpy(source.gdpr_channels[7], "#zulu-8");
+  EXPECT_EQ(0, source.gdprFlags);
+  source.gdprFlags = MQTTGdpr::kStandardMask | MQTTGdpr::kPath;
+  strcpy(source.gdprChannels[0], "#alpha");
+  strcpy(source.gdprChannels[7], "#zulu-8");
 
   OutputStream output;
   MQTTPrefsSerializer writer(&source);
@@ -863,44 +863,44 @@ TEST(MQTTPrefsSerializer, GdprRoundTripsDefaultsOffAndRepairs) {
   bool repaired = false;
   ASSERT_TRUE(reader.apply(&repaired));
   EXPECT_FALSE(repaired);
-  EXPECT_EQ(MQTTGdpr::kStandardMask | MQTTGdpr::kPath, loaded.gdpr_flags);
-  EXPECT_STREQ("#alpha", loaded.gdpr_channels[0]);
-  EXPECT_STREQ("", loaded.gdpr_channels[1]);
-  EXPECT_STREQ("#zulu-8", loaded.gdpr_channels[7]);
+  EXPECT_EQ(MQTTGdpr::kStandardMask | MQTTGdpr::kPath, loaded.gdprFlags);
+  EXPECT_STREQ("#alpha", loaded.gdprChannels[0]);
+  EXPECT_STREQ("", loaded.gdprChannels[1]);
+  EXPECT_STREQ("#zulu-8", loaded.gdprChannels[7]);
 
   // Files from older firmware have no gdpr group and forward everything.
-  MQTTPrefs old_file = defaults();
+  MQTTPrefs oldFile = defaults();
   InputStream legacy("{version:1,mqtt:{origin:\"node\",advert_verify:1}}");
-  MQTTPrefsSerializer legacy_reader(&old_file);
-  ASSERT_TRUE(legacy_reader.loadSerial(legacy));
+  MQTTPrefsSerializer legacyReader(&oldFile);
+  ASSERT_TRUE(legacyReader.loadSerial(legacy));
   repaired = false;
-  ASSERT_TRUE(legacy_reader.apply(&repaired));
+  ASSERT_TRUE(legacyReader.apply(&repaired));
   EXPECT_FALSE(repaired);
-  EXPECT_EQ(0, old_file.gdpr_flags);
+  EXPECT_EQ(0, oldFile.gdprFlags);
   for (size_t i = 0; i < MQTTGdpr::kMaxChannels; ++i)
-    EXPECT_STREQ("", old_file.gdpr_channels[i]);
+    EXPECT_STREQ("", oldFile.gdprChannels[i]);
 
   // Bits a newer firmware may define are dropped (that kind is forwarded), and
   // a name that is not a valid hashtag is cleared.
   MQTTPrefs prefs = defaults();
   InputStream bogus("{version:1,gdpr:{flags:255,ch1:\"nohash\",ch2:\"#ok\"}}");
-  MQTTPrefsSerializer bogus_reader(&prefs);
-  ASSERT_TRUE(bogus_reader.loadSerial(bogus));
+  MQTTPrefsSerializer bogusReader(&prefs);
+  ASSERT_TRUE(bogusReader.loadSerial(bogus));
   repaired = false;
-  ASSERT_TRUE(bogus_reader.apply(&repaired));
+  ASSERT_TRUE(bogusReader.apply(&repaired));
   EXPECT_TRUE(repaired);
-  EXPECT_EQ(MQTTGdpr::kStandardMask, prefs.gdpr_flags);
-  EXPECT_STREQ("", prefs.gdpr_channels[0]);
-  EXPECT_STREQ("#ok", prefs.gdpr_channels[1]);
+  EXPECT_EQ(MQTTGdpr::kStandardMask, prefs.gdprFlags);
+  EXPECT_STREQ("", prefs.gdprChannels[0]);
+  EXPECT_STREQ("#ok", prefs.gdprChannels[1]);
 
-  MQTTPrefs out_of_range = defaults();
+  MQTTPrefs outOfRange = defaults();
   InputStream huge("{version:1,gdpr:{flags:70000}}");
-  MQTTPrefsSerializer huge_reader(&out_of_range);
-  ASSERT_TRUE(huge_reader.loadSerial(huge));
+  MQTTPrefsSerializer hugeReader(&outOfRange);
+  ASSERT_TRUE(hugeReader.loadSerial(huge));
   repaired = false;
-  ASSERT_TRUE(huge_reader.apply(&repaired));
+  ASSERT_TRUE(hugeReader.apply(&repaired));
   EXPECT_TRUE(repaired);
-  EXPECT_EQ(0, out_of_range.gdpr_flags);
+  EXPECT_EQ(0, outOfRange.gdprFlags);
 }
 
 TEST(MQTTPrefsSerializer, SlotIataRoundTripsAndDefaultsEmpty) {

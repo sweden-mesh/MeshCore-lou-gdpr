@@ -108,7 +108,7 @@ public:
     bool* crash_included = nullptr,
     const char* selfheal = nullptr, int selfheal_n = 0,
     const char* role = nullptr,
-    uint16_t gdpr_flags = 0
+    uint16_t gdprFlags = 0
   );
 
   /**

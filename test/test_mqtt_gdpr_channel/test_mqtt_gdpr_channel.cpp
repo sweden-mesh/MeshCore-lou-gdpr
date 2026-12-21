@@ -21,8 +21,8 @@ std::vector<uint8_t> fromHex(const char *hex) {
 // [channel hash][MAC][16 bytes of ciphertext 00..0f]. The MACs were computed
 // independently: HMAC-SHA256(key || 16 zero bytes, ciphertext)[0:2], in Python.
 const char *kCiphertext = "000102030405060708090a0b0c0d0e0f";
-std::vector<uint8_t> channelPayload(const char *hash_and_mac) {
-  std::vector<uint8_t> out = fromHex(hash_and_mac);
+std::vector<uint8_t> channelPayload(const char *hashAndMac) {
+  std::vector<uint8_t> out = fromHex(hashAndMac);
   std::vector<uint8_t> ct = fromHex(kCiphertext);
   out.insert(out.end(), ct.begin(), ct.end());
   return out;
@@ -40,20 +40,20 @@ MQTTGdpr::ChannelKeys listOf(std::vector<const char *> names) {
   return keys;
 }
 
-mesh::Packet packetOf(uint8_t payload_type, const std::vector<uint8_t> &payload) {
+mesh::Packet packetOf(uint8_t payloadType, const std::vector<uint8_t> &payload) {
   mesh::Packet p;
-  p.header = static_cast<uint8_t>((payload_type << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD);
+  p.header = static_cast<uint8_t>((payloadType << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD);
   p.path_len = 0;
   p.payload_len = static_cast<uint16_t>(payload.size());
   memcpy(p.payload, payload.data(), payload.size());
   return p;
 }
 
-std::vector<uint8_t> advertPayload(uint8_t key_byte, uint8_t app_flags) {
-  std::vector<uint8_t> out(PUB_KEY_SIZE, key_byte);
+std::vector<uint8_t> advertPayload(uint8_t keyByte, uint8_t appFlags) {
+  std::vector<uint8_t> out(PUB_KEY_SIZE, keyByte);
   out.resize(PUB_KEY_SIZE + 4 + SIGNATURE_SIZE, 0);
-  out.push_back(app_flags);
-  if (app_flags & 0x10) out.resize(out.size() + 8, 0);
+  out.push_back(appFlags);
+  if (appFlags & 0x10) out.resize(out.size() + 8, 0);
   return out;
 }
 
@@ -83,11 +83,11 @@ TEST(MQTTGdprChannel, MatchesOnHashAndMac) {
   EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::wardrivingKey(), pub.data(), (int)pub.size()));
 
   // Right hash byte, wrong MAC: a different channel sharing the 1-byte hash.
-  std::vector<uint8_t> bad_mac = channelPayload("11470d");
-  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), bad_mac.data(), (int)bad_mac.size()));
+  std::vector<uint8_t> badMac = channelPayload("11470d");
+  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), badMac.data(), (int)badMac.size()));
   // Right MAC, wrong hash byte.
-  std::vector<uint8_t> bad_hash = channelPayload("12470c");
-  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), bad_hash.data(), (int)bad_hash.size()));
+  std::vector<uint8_t> badHash = channelPayload("12470c");
+  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), badHash.data(), (int)badHash.size()));
   // Ciphertext that is not whole blocks, and payloads too short to hold a MAC.
   std::vector<uint8_t> ragged = pub;
   ragged.pop_back();
@@ -111,8 +111,8 @@ TEST(MQTTGdprChannel, ClassifiesPublicWardrivingListedAndPrivate) {
   EXPECT_EQ(ChannelClass::Private, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), nullptr));
 
   // Listing #wardriving does not move it out from under its own switch.
-  const MQTTGdpr::ChannelKeys with_wd = listOf({ "#wardriving" });
-  EXPECT_EQ(ChannelClass::Wardriving, MQTTGdpr::classifyChannel(wd.data(), (int)wd.size(), &with_wd));
+  const MQTTGdpr::ChannelKeys withWd = listOf({ "#wardriving" });
+  EXPECT_EQ(ChannelClass::Wardriving, MQTTGdpr::classifyChannel(wd.data(), (int)wd.size(), &withWd));
 }
 
 TEST(MQTTGdprChannel, KeysAreDerivedOnlyWhenTheListChanges) {
@@ -141,7 +141,7 @@ TEST(MQTTGdprChannel, FactsOfChannelPackets) {
   const mesh::Packet tag = packetOf(PAYLOAD_TYPE_GRP_DATA, channelPayload(kGdprTestMsg));
 
   MQTTGdpr::PacketFacts f = MQTTGdpr::factsFor(pub, MQTTGdpr::kPublic, nullptr, &listed);
-  EXPECT_EQ(PAYLOAD_TYPE_GRP_TXT, f.payload_type);
+  EXPECT_EQ(PAYLOAD_TYPE_GRP_TXT, f.payloadType);
   EXPECT_EQ(ChannelClass::Public, f.channel);
   f = MQTTGdpr::factsFor(tag, MQTTGdpr::kHashChannels, nullptr, &listed);
   EXPECT_EQ(ChannelClass::Hashtag, f.channel);
@@ -156,35 +156,35 @@ TEST(MQTTGdprChannel, FactsOfChannelPackets) {
 }
 
 TEST(MQTTGdprChannel, FactsOfAdverts) {
-  uint8_t own_key[PUB_KEY_SIZE];
-  memset(own_key, 0xAB, sizeof(own_key));
+  uint8_t ownKey[PUB_KEY_SIZE];
+  memset(ownKey, 0xAB, sizeof(ownKey));
 
-  const mesh::Packet chat_pos = packetOf(PAYLOAD_TYPE_ADVERT, advertPayload(0x01, 0x80 | 0x10 | 1));
-  MQTTGdpr::PacketFacts f = MQTTGdpr::factsFor(chat_pos, MQTTGdpr::kPositions, own_key, nullptr);
-  EXPECT_EQ(1, f.advert_type);
-  EXPECT_TRUE(f.advert_has_position);
-  EXPECT_FALSE(f.own_advert);
+  const mesh::Packet chatPos = packetOf(PAYLOAD_TYPE_ADVERT, advertPayload(0x01, 0x80 | 0x10 | 1));
+  MQTTGdpr::PacketFacts f = MQTTGdpr::factsFor(chatPos, MQTTGdpr::kPositions, ownKey, nullptr);
+  EXPECT_EQ(1, f.advertType);
+  EXPECT_TRUE(f.advertHasPosition);
+  EXPECT_FALSE(f.ownAdvert);
   EXPECT_FALSE(MQTTGdpr::decide(f, MQTTGdpr::kPositions).keep);
 
   const mesh::Packet repeater = packetOf(PAYLOAD_TYPE_ADVERT, advertPayload(0x02, 0x80 | 2));
-  f = MQTTGdpr::factsFor(repeater, MQTTGdpr::kPositions, own_key, nullptr);
-  EXPECT_EQ(2, f.advert_type);
-  EXPECT_FALSE(f.advert_has_position);
+  f = MQTTGdpr::factsFor(repeater, MQTTGdpr::kPositions, ownKey, nullptr);
+  EXPECT_EQ(2, f.advertType);
+  EXPECT_FALSE(f.advertHasPosition);
 
   // The observer's own advert, as sent (tx) or heard back (rx), is kept.
   const mesh::Packet own = packetOf(PAYLOAD_TYPE_ADVERT, advertPayload(0xAB, 0x80 | 0x10 | 1));
-  f = MQTTGdpr::factsFor(own, MQTTGdpr::kAllMask, own_key, nullptr);
-  EXPECT_TRUE(f.own_advert);
+  f = MQTTGdpr::factsFor(own, MQTTGdpr::kAllMask, ownKey, nullptr);
+  EXPECT_TRUE(f.ownAdvert);
   EXPECT_TRUE(MQTTGdpr::decide(f, MQTTGdpr::kAllMask).keep);
-  EXPECT_FALSE(MQTTGdpr::factsFor(own, MQTTGdpr::kAllMask, nullptr, nullptr).own_advert);
+  EXPECT_FALSE(MQTTGdpr::factsFor(own, MQTTGdpr::kAllMask, nullptr, nullptr).ownAdvert);
 
   // An advert cut off before its app data has no kind or position to go on.
-  std::vector<uint8_t> short_payload(PUB_KEY_SIZE + 4 + SIGNATURE_SIZE, 0x01);
-  mesh::Packet cut = packetOf(PAYLOAD_TYPE_ADVERT, short_payload);
-  cut.payload[short_payload.size()] = 0x80 | 0x10 | 1; // stale byte past the end
-  f = MQTTGdpr::factsFor(cut, MQTTGdpr::kPositions, own_key, nullptr);
-  EXPECT_EQ(0, f.advert_type);
-  EXPECT_FALSE(f.advert_has_position);
+  std::vector<uint8_t> shortPayload(PUB_KEY_SIZE + 4 + SIGNATURE_SIZE, 0x01);
+  mesh::Packet cut = packetOf(PAYLOAD_TYPE_ADVERT, shortPayload);
+  cut.payload[shortPayload.size()] = 0x80 | 0x10 | 1; // stale byte past the end
+  f = MQTTGdpr::factsFor(cut, MQTTGdpr::kPositions, ownKey, nullptr);
+  EXPECT_EQ(0, f.advertType);
+  EXPECT_FALSE(f.advertHasPosition);
 }
 
 int main(int argc, char **argv) {
