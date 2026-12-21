@@ -1079,7 +1079,10 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
   } else if (memcmp(config, "mqtt.origin", 11) == 0) {
     char effective_origin[32];
     MQTTBridge::getEffectiveMqttOrigin(_callbacks->getObserverNodeName(), &_mqtt_prefs, effective_origin, sizeof(effective_origin));
-    sprintf(reply, "> %s", effective_origin);
+    // The CLI has no node key; say that the topics carry its prefix instead.
+    sprintf(reply, (_mqtt_prefs.gdpr_flags & MQTTGdpr::kHashNames) ? "> %s (published as key prefix: gdpr.extra.hash_names on)"
+                                                                   : "> %s",
+            effective_origin);
   } else if (memcmp(config, "mqtt.iata", 9) == 0) {
     sprintf(reply, "> %s", _mqtt_prefs.mqtt_iata);
   } else if (memcmp(config, "mqtt.presets", 12) == 0 && (config[12] == '\0' || config[12] == ' ')) {
