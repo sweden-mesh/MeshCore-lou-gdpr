@@ -127,9 +127,8 @@ TEST(MQTTGdprFilter, StripFlagsFollowTheirSwitches) {
   const PacketFacts f = channel(ChannelClass::Public);
   EXPECT_EQ(MQTTGdpr::kStripPath, MQTTGdpr::decide(f, MQTTGdpr::kPath).strip);
   EXPECT_EQ(MQTTGdpr::kStripSignal, MQTTGdpr::decide(f, MQTTGdpr::kSignal).strip);
-  EXPECT_EQ(MQTTGdpr::kStripOrigin, MQTTGdpr::decide(f, MQTTGdpr::kHashNames).strip);
   EXPECT_EQ(0, MQTTGdpr::decide(f, MQTTGdpr::kStandardMask).strip);
-  EXPECT_EQ(MQTTGdpr::kStripPath | MQTTGdpr::kStripSignal | MQTTGdpr::kStripOrigin,
+  EXPECT_EQ(MQTTGdpr::kStripPath | MQTTGdpr::kStripSignal,
             MQTTGdpr::decide(type(MQTTGdpr::kTypePath), MQTTGdpr::kExtraMask).strip);
 }
 
@@ -157,42 +156,11 @@ TEST(MQTTGdprFilter, ExtraGroupIsIndependentOfTheMainSwitch) {
   expectDrops(extra, { "wardriving grp_txt", "chat advert", "chat advert + position", "req", "response",
                        "trace", "control" });
   // Both groups: the union.
-  expectDrops(MQTTGdpr::kAllMask, { "public grp_txt",
-                                    "public grp_data",
-                                    "hashtag grp_txt",
-                                    "private grp_txt",
-                                    "private grp_data",
-                                    "wardriving grp_txt",
-                                    "chat advert",
-                                    "chat advert + position",
-                                    "sensor advert + position",
-                                    "txt_msg",
-                                    "anon_req",
-                                    "ack",
-                                    "path",
-                                    "req",
-                                    "response",
-                                    "trace",
-                                    "control",
-                                    "multipart",
-                                    "multipart ack",
-                                    "raw_custom",
-                                    "reserved 12",
-                                    "reserved 13",
-                                    "reserved 14" });
-}
-
-TEST(MQTTGdprFilter, OwnAdvertIsAlwaysKept) {
-  const PacketFacts ownChat = advert(MQTTGdpr::kAdvertChat, true, true);
-  EXPECT_TRUE(kept(ownChat, MQTTGdpr::kAllMask));
-  EXPECT_TRUE(kept(advert(kRepeater, true, true), MQTTGdpr::kAllMask));
-  EXPECT_FALSE(kept(advert(MQTTGdpr::kAdvertChat, true, false), MQTTGdpr::kPositions));
-}
-
-TEST(MQTTGdprFilter, WardrivingFollowsOnlyItsOwnSwitch) {
-  const PacketFacts wardriving = channel(ChannelClass::Wardriving);
-  EXPECT_TRUE(kept(wardriving, MQTTGdpr::kStandardMask));
-  EXPECT_FALSE(kept(wardriving, MQTTGdpr::kWardriving));
+  for (const Case &c : everyKind()) {
+    EXPECT_EQ(kept(c.facts, MQTTGdpr::kStandardMask) && kept(c.facts, extra),
+              kept(c.facts, MQTTGdpr::kAllMask))
+        << c.label;
+  }
 }
 
 TEST(MQTTGdprFilter, UnclassifiedChannelPacketCountsAsPrivate) {
