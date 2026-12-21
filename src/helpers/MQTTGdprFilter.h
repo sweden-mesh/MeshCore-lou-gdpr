@@ -5,7 +5,9 @@
 
 #include "MQTTGdprSettings.h"
 
-namespace mesh { class Packet; }
+namespace mesh {
+class Packet;
+}
 
 // What the gdpr.* switches do to one packet, before it is queued for MQTT.
 //
