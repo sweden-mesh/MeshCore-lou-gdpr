@@ -4,7 +4,6 @@
 #include <string>
 
 #include "helpers/JWTHelper.h"
-#include "helpers/MQTTGdprSettings.h"
 
 // Expected tokens were minted by JWTHelper at 984b294e7 (before the in-place rewrite) on this
 // same host harness; Ed25519 signatures are deterministic, so any byte change shows up here.
@@ -126,53 +125,6 @@ TEST(JWTHelper, EmptyOptionalClaimsAreOmitted) {
   ASSERT_TRUE(JWTHelper::createAuthToken(id, c.audience, c.iat, c.exp, token, sizeof(token), "",
                                          "", ""));
   EXPECT_STREQ(c.expected, token);
-}
-
-// The JSON claims of a token: its middle, base64url-decoded.
-static std::string claimsOf(const char *token) {
-  const char *first = strchr(token, '.');
-  const char *last = strrchr(token, '.');
-  std::string out;
-  uint32_t acc = 0;
-  int bits = 0;
-  for (const char *p = first + 1; p < last; ++p) {
-    const char c = *p;
-    int v = c >= 'A' && c <= 'Z'   ? c - 'A'
-            : c >= 'a' && c <= 'z' ? c - 'a' + 26
-            : c >= '0' && c <= '9' ? c - '0' + 52
-            : c == '-'             ? 62
-            : c == '_'             ? 63
-                                   : -1;
-    if (v < 0) continue;
-    acc = (acc << 6) | static_cast<uint32_t>(v);
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push_back(static_cast<char>((acc >> bits) & 0xFF));
-    }
-  }
-  return out;
-}
-
-TEST(JWTHelper, GdprBrokerEmailOffDropsOnlyTheEmailClaim) {
-  const Case &c = kCases[1]; // all_claims
-  char withEmail[kTokenBufSize];
-  ASSERT_TRUE(mint(c, withEmail, sizeof(withEmail), MQTTGdpr::brokerEmail(0, c.email)));
-  EXPECT_STREQ(c.expected, withEmail);
-
-  char without[kTokenBufSize];
-  ASSERT_TRUE(mint(c, without, sizeof(without), MQTTGdpr::brokerEmail(MQTTGdpr::kBrokerEmail, c.email)));
-  const std::string claims = claimsOf(without);
-  EXPECT_EQ(std::string::npos, claims.find("email")) << claims;
-  EXPECT_EQ(std::string::npos, claims.find(c.email)) << claims;
-  EXPECT_NE(std::string::npos, claims.find(std::string("\"owner\":\"") + c.owner)) << claims;
-  EXPECT_NE(std::string::npos, claims.find("\"client\":")) << claims;
-  EXPECT_NE(std::string::npos, claimsOf(withEmail).find(c.email));
-
-  // Other switches leave the email alone; an unset email stays unset.
-  EXPECT_STREQ(c.email, MQTTGdpr::brokerEmail(MQTTGdpr::kAllMask & ~MQTTGdpr::kBrokerEmail, c.email));
-  EXPECT_EQ(nullptr, MQTTGdpr::brokerEmail(0, ""));
-  EXPECT_EQ(nullptr, MQTTGdpr::brokerEmail(0, nullptr));
 }
 
 TEST(JWTHelper, ExactFitBufferSucceedsAndOneShortFailsUntouched) {

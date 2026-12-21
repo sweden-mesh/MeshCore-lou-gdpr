@@ -138,6 +138,16 @@ TEST(MQTTGdprSettings, ParsesValues) {
   EXPECT_FALSE(MQTTGdpr::parseChoice("of", "on", "off", &value));
 }
 
+// The login token takes this as its email claim; null leaves the claim out
+// (JWTHelper::createAuthToken). The owner claim is not passed here.
+TEST(MQTTGdprSettings, BrokerEmailOffWithholdsOnlyTheEmail) {
+  EXPECT_STREQ("a@b.se", MQTTGdpr::brokerEmail(0, "a@b.se"));
+  EXPECT_EQ(nullptr, MQTTGdpr::brokerEmail(MQTTGdpr::kBrokerEmail, "a@b.se"));
+  EXPECT_STREQ("a@b.se", MQTTGdpr::brokerEmail(MQTTGdpr::kAllMask & ~MQTTGdpr::kBrokerEmail, "a@b.se"));
+  EXPECT_EQ(nullptr, MQTTGdpr::brokerEmail(0, ""));
+  EXPECT_EQ(nullptr, MQTTGdpr::brokerEmail(0, nullptr));
+}
+
 TEST(MQTTGdprSettings, ChannelListStoresHashtagNames) {
   char names[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize];
   size_t count = 0;
