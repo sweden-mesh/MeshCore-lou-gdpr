@@ -116,6 +116,10 @@ Know these before you promise anyone privacy:
 
 - **The observer's own position** is published by the node's own adverts, on the air and by other
   observers. Leave the position unset if it is your home.
+- **The observer's own name** is also in its own adverts, which are always forwarded; `hash_names` changes only
+  `origin`.
+- **The neighbours topic** keeps each neighbour repeater's SNR, and the status counters (packets received, airtime)
+  still count withheld packets.
 - **Public keys** stay in topics, `origin_id` and neighbour lists. Changing them would break every consumer
   and the match with the node's own adverts.
 - **Timestamps** keep their precision.
