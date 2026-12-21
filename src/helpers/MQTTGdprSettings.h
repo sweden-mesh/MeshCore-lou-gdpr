@@ -100,25 +100,12 @@ inline const char *brokerEmail(uint16_t flags, const char *configured) {
   return configured;
 }
 
-enum class GroupState : uint8_t { Off, Partial, On };
-
 // `get gdpr` / `get gdpr.extra`: on when the whole group withholds, off when
 // none of it does, partial in between.
-inline GroupState groupState(uint16_t flags, uint16_t groupMask) {
+inline const char *groupState(uint16_t flags, uint16_t groupMask) {
   const uint16_t set = flags & groupMask;
-  if (set == 0) return GroupState::Off;
-  return set == groupMask ? GroupState::On : GroupState::Partial;
-}
-
-inline const char *groupStateName(GroupState state) {
-  switch (state) {
-  case GroupState::On:
-    return "on";
-  case GroupState::Partial:
-    return "partial";
-  default:
-    return "off";
-  }
+  if (set == 0) return "off";
+  return set == groupMask ? "on" : "partial";
 }
 
 // `gdpr enable|disable` and `gdpr.extra enable|disable` touch only their group.

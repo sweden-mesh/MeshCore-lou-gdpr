@@ -80,8 +80,8 @@ int MQTTPayloadBuilder::buildStatusMessage(
   // is at its default, i.e. everything is forwarded as before.
   if ((gdprFlags & MQTTGdpr::kAllMask) != 0) {
     JsonObject gdpr = root["gdpr"].to<JsonObject>();
-    gdpr["gdpr"] = MQTTGdpr::groupStateName(MQTTGdpr::groupState(gdprFlags, MQTTGdpr::kStandardMask));
-    gdpr["extra"] = MQTTGdpr::groupStateName(MQTTGdpr::groupState(gdprFlags, MQTTGdpr::kExtraMask));
+    gdpr["gdpr"] = MQTTGdpr::groupState(gdprFlags, MQTTGdpr::kStandardMask);
+    gdpr["extra"] = MQTTGdpr::groupState(gdprFlags, MQTTGdpr::kExtraMask);
     size_t count = 0;
     const MQTTGdpr::Switch *switches = MQTTGdpr::switches(&count);
     for (size_t i = 0; i < count; ++i) {

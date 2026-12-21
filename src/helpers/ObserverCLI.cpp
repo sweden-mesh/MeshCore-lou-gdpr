@@ -437,7 +437,7 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
       _mqtt_prefs.gdprFlags = MQTTGdpr::setGroup(_mqtt_prefs.gdprFlags, group, enable);
       if (!persistObserverPrefs(reply)) return true;
       sprintf(reply, "OK - %s %s", extra ? "gdpr.extra" : "gdpr",
-              MQTTGdpr::groupStateName(MQTTGdpr::groupState(_mqtt_prefs.gdprFlags, group)));
+              MQTTGdpr::groupState(_mqtt_prefs.gdprFlags, group));
     }
   } else if (memcmp(config, "gdpr.channels", 13) == 0 && (config[13] == '\0' || config[13] == ' ')) {
     // Names only; the bridge derives sha256("#name")[0:16] when the list changes.
@@ -1135,7 +1135,7 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
     const size_t keyLen = cliKeyLength(config);
     if (keyLen == 4 || (keyLen == 10 && memcmp(config, "gdpr.extra", 10) == 0)) {
       const uint16_t group = keyLen == 4 ? MQTTGdpr::kStandardMask : MQTTGdpr::kExtraMask;
-      sprintf(reply, "> %s", MQTTGdpr::groupStateName(MQTTGdpr::groupState(_mqtt_prefs.gdprFlags, group)));
+      sprintf(reply, "> %s", MQTTGdpr::groupState(_mqtt_prefs.gdprFlags, group));
     } else if (keyLen == 13 && memcmp(config, "gdpr.channels", 13) == 0) {
       strcpy(reply, "> ");
       if (!MQTTGdpr::formatChannelList(_mqtt_prefs.gdprChannels, &reply[2], 160 - 2)) {

@@ -55,8 +55,8 @@ TEST(MQTTGdprSettings, EverySwitchHasItsOwnBitInItsGroup) {
 
 TEST(MQTTGdprSettings, DefaultForwardsEverything) {
   const uint16_t flags = 0;
-  EXPECT_EQ(MQTTGdpr::GroupState::Off, MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask));
-  EXPECT_EQ(MQTTGdpr::GroupState::Off, MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask));
+  EXPECT_STREQ("off", MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask));
+  EXPECT_STREQ("off", MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask));
   for (const char *name : kStandard)
     EXPECT_TRUE(on(name, flags)) << name;
   for (const char *name : kExtra) {
@@ -67,8 +67,8 @@ TEST(MQTTGdprSettings, DefaultForwardsEverything) {
 
 TEST(MQTTGdprSettings, EnableSetsEveryStandardSwitchOnceAndLeavesExtraAlone) {
   uint16_t flags = MQTTGdpr::setGroup(0, MQTTGdpr::kStandardMask, true);
-  EXPECT_EQ(MQTTGdpr::GroupState::On, MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask));
-  EXPECT_EQ(MQTTGdpr::GroupState::Off, MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask));
+  EXPECT_STREQ("on", MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask));
+  EXPECT_STREQ("off", MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask));
   for (const char *name : kStandard)
     EXPECT_FALSE(on(name, flags)) << name;
   EXPECT_FALSE(on("extra.hash_names", flags));
@@ -78,21 +78,19 @@ TEST(MQTTGdprSettings, EnableSetsEveryStandardSwitchOnceAndLeavesExtraAlone) {
   flags = MQTTGdpr::setSwitch(flags, sw("forward_public"), true);
   EXPECT_TRUE(on("forward_public", flags));
   EXPECT_FALSE(on("forward_direct", flags));
-  EXPECT_EQ(MQTTGdpr::GroupState::Partial, MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask));
-  EXPECT_STREQ("partial", MQTTGdpr::groupStateName(MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask)));
+  EXPECT_STREQ("partial", MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask));
 
   // Enabling again resets the group, disabling turns every standard switch on.
   flags = MQTTGdpr::setGroup(flags, MQTTGdpr::kStandardMask, true);
   EXPECT_FALSE(on("forward_public", flags));
   flags = MQTTGdpr::setGroup(flags, MQTTGdpr::kStandardMask, false);
   EXPECT_EQ(0, flags);
-  EXPECT_STREQ("off", MQTTGdpr::groupStateName(MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask)));
+  EXPECT_STREQ("off", MQTTGdpr::groupState(flags, MQTTGdpr::kStandardMask));
 }
 
 TEST(MQTTGdprSettings, ExtraIsIndependentOfTheMainSwitch) {
   uint16_t flags = MQTTGdpr::setGroup(0, MQTTGdpr::kExtraMask, true);
-  EXPECT_EQ(MQTTGdpr::GroupState::On, MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask));
-  EXPECT_STREQ("on", MQTTGdpr::groupStateName(MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask)));
+  EXPECT_STREQ("on", MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask));
   EXPECT_TRUE(on("extra.hash_names", flags));
   EXPECT_FALSE(on("extra.forward_signal", flags));
   for (const char *name : kStandard)
@@ -104,7 +102,7 @@ TEST(MQTTGdprSettings, ExtraIsIndependentOfTheMainSwitch) {
   EXPECT_EQ(MQTTGdpr::kExtraMask, flags);
 
   flags = MQTTGdpr::setSwitch(flags, sw("extra.hash_names"), false);
-  EXPECT_EQ(MQTTGdpr::GroupState::Partial, MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask));
+  EXPECT_STREQ("partial", MQTTGdpr::groupState(flags, MQTTGdpr::kExtraMask));
   flags = MQTTGdpr::setGroup(flags, MQTTGdpr::kExtraMask, false);
   EXPECT_EQ(0, flags);
 }
