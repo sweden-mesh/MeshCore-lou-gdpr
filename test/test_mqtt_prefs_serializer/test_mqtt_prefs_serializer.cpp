@@ -900,7 +900,23 @@ TEST(MQTTPrefsSerializer, GdprRoundTripsDefaultsOffAndRepairs) {
   repaired = false;
   ASSERT_TRUE(hugeReader.apply(&repaired));
   EXPECT_TRUE(repaired);
-  EXPECT_EQ(0, outOfRange.gdprFlags);
+  EXPECT_EQ(MQTTGdpr::kAllMask, outOfRange.gdprFlags);
+
+  MQTTPrefs negative = defaults();
+  InputStream minus("{version:1,gdpr:{flags:-1}}");
+  MQTTPrefsSerializer minusReader(&negative);
+  ASSERT_TRUE(minusReader.loadSerial(minus));
+  repaired = false;
+  ASSERT_TRUE(minusReader.apply(&repaired));
+  EXPECT_TRUE(repaired);
+  EXPECT_EQ(MQTTGdpr::kAllMask, negative.gdprFlags);
+
+  // A value of the wrong type fails the whole file; the loader then withholds
+  // everything (ObserverRoleDefaults.CorruptFileRunsRoleDefaultAndIsPreserved).
+  MQTTPrefs text = defaults();
+  InputStream word("{version:1,gdpr:{flags:\"x\"}}");
+  MQTTPrefsSerializer wordReader(&text);
+  EXPECT_FALSE(wordReader.loadSerial(word));
 }
 
 TEST(MQTTPrefsSerializer, SlotIataRoundTripsAndDefaultsEmpty) {

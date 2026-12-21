@@ -532,9 +532,10 @@ class MQTTPrefsSerializer : public ConfigSerializer {
     explicit GdprPrefs(MQTTPrefs *prefs) : _prefs(prefs), _flags(prefs->gdprFlags) {}
     void apply(bool *repaired) {
       // Unknown bits are a newer firmware's switches; dropping them forwards
-      // that kind, which is what this firmware does anyway.
+      // that kind, which is what this firmware does anyway. A value that cannot
+      // be flags at all withholds everything until the owner sets it again.
       if (_flags < 0 || _flags > 0xFFFF) {
-        _flags = 0;
+        _flags = MQTTGdpr::kAllMask;
         *repaired = true;
       } else if ((_flags & ~MQTTGdpr::kAllMask) != 0) {
         _flags &= MQTTGdpr::kAllMask;

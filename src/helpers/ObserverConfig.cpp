@@ -580,6 +580,7 @@ void ObserverConfig::loadMQTTPrefs(
       MESH_DEBUG_PRINTLN("MQTT: running the /mqtt.json backup; candidate preserved and writes held");
     } else {
       setMQTTPrefsDefaults(&_mqtt_prefs, _role);
+      _mqtt_prefs.gdprFlags = MQTTGdpr::kAllMask;
       MESH_DEBUG_PRINTLN("MQTT: /mqtt.json backup became unreadable; using defaults (files preserved)");
     }
     return;
@@ -588,6 +589,7 @@ void ObserverConfig::loadMQTTPrefs(
   if (_mqtt_prefs_hold && !fs->exists("/mqtt.json") &&
       (fs->exists("/mqtt.json.tmp") || fs->exists("/mqtt.json.bak"))) {
     _legacy_tail.valid = false;
+    _mqtt_prefs.gdprFlags = MQTTGdpr::kAllMask;
     MESH_DEBUG_PRINTLN("MQTT: unresolved /mqtt.json recovery files; using defaults (files preserved)");
     return;
   }
@@ -614,6 +616,8 @@ void ObserverConfig::loadMQTTPrefs(
     }
     _mqtt_prefs_hold = true;
     _legacy_tail.valid = false;
+    // The saved gdpr choice is unknown; withhold everything until it is set again.
+    _mqtt_prefs.gdprFlags = MQTTGdpr::kAllMask;
     if (json_result == JsonPrefsLoadResult::NoMemory) {
       MESH_DEBUG_PRINTLN("MQTT: no memory to validate /mqtt.json; source preserved");
     } else if (json_result == JsonPrefsLoadResult::UnsupportedVersion) {
