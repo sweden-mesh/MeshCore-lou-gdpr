@@ -79,7 +79,7 @@ set gdpr.channels none                          # clear the list
 | Setting | Withholds | Notes |
 |---|---|---|
 | `gdpr.extra.forward_wardriving off` | Messages on `#wardriving`. Wardriving beacons carry a moving person's position. | built-in key; independent of `gdpr.channels` |
-| `gdpr.extra.hash_names on` | The observer's own name. The `origin` field on every topic (packets, status, neighbours) becomes the first 6 bytes of the node's public key, as 12 hex characters. | Names inside adverts and channel messages are signed or encrypted and cannot be rewritten; withhold those with the advert and channel switches. |
+| `gdpr.extra.hash_names on` | The observer's own name. The `origin` field on every topic (packets, status, neighbours) becomes the first 6 bytes of the node's public key, as 12 hex characters. `get mqtt.origin` still shows the name and adds that the key prefix is published. | Names inside adverts and channel messages are signed or encrypted and cannot be rewritten; withhold those with the advert and channel switches. |
 | `gdpr.extra.forward_path off` | The relay path: which repeaters a packet passed. Removed from `raw` and from the JSON `path`; `len` is corrected. | The packet `hash` is unchanged, so the record still joins other observers' copies. |
 | `gdpr.extra.forward_signal off` | `SNR`, `RSSI` and `score` (score is derived from SNR). | |
 | `gdpr.extra.forward_companion_adverts off` | Every companion advert, with or without a position. The observer's own advert is kept. | ADVERT (4) of node type chat |
@@ -111,8 +111,6 @@ set gdpr.channels none                          # clear the list
   With no switch set the object is absent, as in the standard Observer.
 
 ## What these settings do not cover
-
-Know these before you promise anyone privacy:
 
 - **The observer's own position** is published by the node's own adverts, on the air and by other
   observers. Leave the position unset if it is your home.
