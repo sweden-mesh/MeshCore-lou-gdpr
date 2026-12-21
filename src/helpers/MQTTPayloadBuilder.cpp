@@ -1,4 +1,5 @@
 #include "MQTTPayloadBuilder.h"
+#include "MQTTGdprSettings.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -52,7 +53,8 @@ int MQTTPayloadBuilder::buildStatusMessage(
   const char* crash_json,
   bool* crash_included,
   const char* selfheal, int selfheal_n,
-  const char* role
+  const char* role,
+  uint16_t gdpr_flags
 ) {
   if (crash_included != nullptr) *crash_included = false;
   doc.clear();
@@ -71,6 +73,20 @@ int MQTTPayloadBuilder::buildStatusMessage(
   }
   if (role != nullptr) {
     root["role"] = role;
+  }
+
+  // The gdpr.* switches in force, each with the value `get gdpr.<name>` shows,
+  // so a consumer knows what this observer withholds. Absent while every switch
+  // is at its default, i.e. everything is forwarded as before.
+  if ((gdpr_flags & MQTTGdpr::kAllMask) != 0) {
+    JsonObject gdpr = root["gdpr"].to<JsonObject>();
+    gdpr["gdpr"] = MQTTGdpr::groupStateName(MQTTGdpr::groupState(gdpr_flags, MQTTGdpr::kStandardMask));
+    gdpr["extra"] = MQTTGdpr::groupStateName(MQTTGdpr::groupState(gdpr_flags, MQTTGdpr::kExtraMask));
+    size_t count = 0;
+    const MQTTGdpr::Switch* switches = MQTTGdpr::switches(&count);
+    for (size_t i = 0; i < count; ++i) {
+      gdpr[switches[i].name] = MQTTGdpr::switchIsOn(switches[i], gdpr_flags) ? "on" : "off";
+    }
   }
 
   const bool has_conn_health = conn_health.slots_up >= 0 || conn_health.slots_total >= 0 ||

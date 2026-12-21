@@ -3471,7 +3471,7 @@ bool MQTTBridge::createSlotAuthToken(int index) {
 
   char client_version[64];
   getClientVersion(client_version, sizeof(client_version));
-  const char* email = (_obs->mqtt_email[0] != '\0') ? _obs->mqtt_email : nullptr;
+  const char* email = MQTTGdpr::brokerEmail(_obs->gdpr_flags, _obs->mqtt_email);
 
   unsigned long current_time = time(nullptr);
   unsigned long expires_in = slotTokenLifetime(index);  // preset/default lifetime minus per-slot stagger
@@ -3751,7 +3751,8 @@ void MQTTBridge::publishStatusToSlot(int index) {
     heap_min, cachedResetReason(_board),
     crash_json, &crash_included,
     selfHealCause(), selfHealCount(),
-    _host->getObserverRole()
+    _host->getObserverRole(),
+    _obs->gdpr_flags
   );
 
   if (len > 0) {
@@ -4796,7 +4797,8 @@ bool MQTTBridge::publishStatus() {
     heap_min, cachedResetReason(_board),
     crash_json, &crash_included,
     selfHealCause(), selfHealCount(),
-    _host->getObserverRole()
+    _host->getObserverRole(),
+    _obs->gdpr_flags
   );
 
   if (len > 0) {

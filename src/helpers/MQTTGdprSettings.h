@@ -94,6 +94,13 @@ inline uint16_t setSwitch(uint16_t flags, const Switch& sw, bool on) {
                   : static_cast<uint16_t>(flags & ~sw.flag);
 }
 
+// The `email` claim of the broker login token: none when gdpr.broker_email is
+// off or no email is set. The `owner` claim is not a gdpr switch and stays.
+inline const char* brokerEmail(uint16_t flags, const char* configured) {
+  if ((flags & kBrokerEmail) != 0 || configured == nullptr || configured[0] == '\0') return nullptr;
+  return configured;
+}
+
 enum class GroupState : uint8_t { Off, Partial, On };
 
 // `get gdpr` / `get gdpr.extra`: on when the whole group withholds, off when
