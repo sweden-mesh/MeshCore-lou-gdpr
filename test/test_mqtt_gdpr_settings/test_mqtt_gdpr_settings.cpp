@@ -121,21 +121,21 @@ TEST(MQTTGdprSettings, SwitchNamesMatchExactly) {
 
 TEST(MQTTGdprSettings, ParsesValues) {
   bool value = false;
-  EXPECT_TRUE(MQTTGdpr::parseEnable("enable", &value));
+  EXPECT_TRUE(MQTTGdpr::parseChoice("enable", "enable", "disable", &value));
   EXPECT_TRUE(value);
-  EXPECT_TRUE(MQTTGdpr::parseEnable(" disable\r\n", &value));
+  EXPECT_TRUE(MQTTGdpr::parseChoice(" disable\r\n", "enable", "disable", &value));
   EXPECT_FALSE(value);
-  EXPECT_FALSE(MQTTGdpr::parseEnable("on", &value));
-  EXPECT_FALSE(MQTTGdpr::parseEnable("enabled", &value));
-  EXPECT_FALSE(MQTTGdpr::parseEnable("", &value));
+  EXPECT_FALSE(MQTTGdpr::parseChoice("on", "enable", "disable", &value));
+  EXPECT_FALSE(MQTTGdpr::parseChoice("enabled", "enable", "disable", &value));
+  EXPECT_FALSE(MQTTGdpr::parseChoice("", "enable", "disable", &value));
 
-  EXPECT_TRUE(MQTTGdpr::parseOnOff("on", &value));
+  EXPECT_TRUE(MQTTGdpr::parseChoice("on", "on", "off", &value));
   EXPECT_TRUE(value);
-  EXPECT_TRUE(MQTTGdpr::parseOnOff("off\n", &value));
+  EXPECT_TRUE(MQTTGdpr::parseChoice("off\n", "on", "off", &value));
   EXPECT_FALSE(value);
-  EXPECT_FALSE(MQTTGdpr::parseOnOff("ON", &value));
-  EXPECT_FALSE(MQTTGdpr::parseOnOff("enable", &value));
-  EXPECT_FALSE(MQTTGdpr::parseOnOff("of", &value));
+  EXPECT_FALSE(MQTTGdpr::parseChoice("ON", "on", "off", &value));
+  EXPECT_FALSE(MQTTGdpr::parseChoice("enable", "on", "off", &value));
+  EXPECT_FALSE(MQTTGdpr::parseChoice("of", "on", "off", &value));
 }
 
 TEST(MQTTGdprSettings, ChannelListStoresHashtagNames) {

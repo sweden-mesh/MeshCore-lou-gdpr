@@ -144,31 +144,13 @@ inline bool tokenIs(const char *value, const char *token) {
   return len == strlen(token) && memcmp(begin, token, len) == 0;
 }
 
-// "enable"/"disable" for the main switches, "on"/"off" for the others.
-inline bool parseEnable(const char *value, bool *enableOut) {
-  if (enableOut == nullptr) return false;
-  if (tokenIs(value, "enable")) {
-    *enableOut = true;
-    return true;
-  }
-  if (tokenIs(value, "disable")) {
-    *enableOut = false;
-    return true;
-  }
-  return false;
-}
-
-inline bool parseOnOff(const char *value, bool *onOut) {
-  if (onOut == nullptr) return false;
-  if (tokenIs(value, "on")) {
-    *onOut = true;
-    return true;
-  }
-  if (tokenIs(value, "off")) {
-    *onOut = false;
-    return true;
-  }
-  return false;
+// `yes` or `no` as the whole value: "enable"/"disable" for the main switches,
+// "on"/"off" for the others.
+inline bool parseChoice(const char *value, const char *yes, const char *no, bool *out) {
+  const bool isYes = tokenIs(value, yes);
+  if (!isYes && !tokenIs(value, no)) return false;
+  *out = isYes;
+  return true;
 }
 
 // A stored channel name: '#' plus 1..22 printable ASCII characters, no space,

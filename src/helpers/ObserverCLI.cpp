@@ -430,7 +430,7 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
   } else if (memcmp(config, "gdpr ", 5) == 0 || memcmp(config, "gdpr.extra ", 11) == 0) {
     const bool extra = config[4] == '.';
     bool enable = false;
-    if (!MQTTGdpr::parseEnable(&config[extra ? 11 : 5], &enable)) {
+    if (!MQTTGdpr::parseChoice(&config[extra ? 11 : 5], "enable", "disable", &enable)) {
       strcpy(reply, "Error: use enable or disable");
     } else {
       const uint16_t group = extra ? MQTTGdpr::kExtraMask : MQTTGdpr::kStandardMask;
@@ -457,7 +457,7 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
     bool on = false;
     if (sw == nullptr) {
       strcpy(reply, "Error: unknown gdpr setting");
-    } else if (config[5 + nameLen] != ' ' || !MQTTGdpr::parseOnOff(&config[6 + nameLen], &on)) {
+    } else if (config[5 + nameLen] != ' ' || !MQTTGdpr::parseChoice(&config[6 + nameLen], "on", "off", &on)) {
       strcpy(reply, "Error: use on or off");
     } else {
       _mqtt_prefs.gdprFlags = MQTTGdpr::setSwitch(_mqtt_prefs.gdprFlags, *sw, on);
