@@ -92,7 +92,9 @@ inline bool payloadWithheld(const PacketFacts &facts, uint16_t flags) {
     // Telemetry travels encrypted inside these and cannot be told apart.
     return (flags & kTelemetry) != 0;
   case kTypePath:
-    return false;
+    // The return leg of a direct exchange: the same two node hashes, and
+    // often the exchange's ACK inside (Mesh::createPathReturn).
+    return (flags & kDirect) != 0;
   case kTypeTrace:
     // A trace's path is one SNR per hop and its payload is the route, and
     // path_len is part of its hash: it cannot be stripped, only dropped.

@@ -104,7 +104,7 @@ TEST(MQTTGdprFilter, EachStandardSwitchDropsOnlyItsKinds) {
   expectDrops(MQTTGdpr::kHashChannels, { "hashtag grp_txt" });
   expectDrops(MQTTGdpr::kPrivateChannels, { "private grp_txt", "private grp_data" });
   expectDrops(MQTTGdpr::kPositions, { "chat advert + position", "sensor advert + position" });
-  expectDrops(MQTTGdpr::kDirect, { "txt_msg", "anon_req", "ack", "multipart ack" });
+  expectDrops(MQTTGdpr::kDirect, { "txt_msg", "anon_req", "ack", "path", "multipart ack" });
   expectDrops(MQTTGdpr::kUnknown,
               { "multipart", "multipart ack", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
   expectDrops(MQTTGdpr::kBrokerEmail, {});
@@ -137,7 +137,7 @@ TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
   const uint16_t enabled = MQTTGdpr::kStandardMask;
   expectDrops(enabled,
               { "public grp_txt", "public grp_data", "hashtag grp_txt", "private grp_txt", "private grp_data",
-                "chat advert + position", "sensor advert + position", "txt_msg", "anon_req", "ack",
+                "chat advert + position", "sensor advert + position", "txt_msg", "anon_req", "ack", "path",
                 "multipart", "multipart ack", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
 
   // Back on on its own; the rest of the group stays off.
@@ -169,6 +169,7 @@ TEST(MQTTGdprFilter, ExtraGroupIsIndependentOfTheMainSwitch) {
                                     "txt_msg",
                                     "anon_req",
                                     "ack",
+                                    "path",
                                     "req",
                                     "response",
                                     "trace",

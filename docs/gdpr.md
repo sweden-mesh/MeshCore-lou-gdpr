@@ -53,7 +53,7 @@ withholds when it is **off**. Every setting is saved and survives a restart.
 | `gdpr.forward_hash_channels off` | Messages on the hashtag channels named in `gdpr.channels`. A hashtag channel's key is derived from its name, so anyone who knows the name can read it. | GRP_TXT, GRP_DATA verifying under a listed `#name` |
 | `gdpr.forward_private_channels off` | Messages on every other channel: any channel whose key the node does not know. | GRP_TXT, GRP_DATA matched by no known key |
 | `gdpr.forward_positions off` | Adverts that carry a position, from **companions and sensors**. Repeaters, rooms and the observer's own advert are kept: maps and coverage tools need them, and a repeater's position is usually public on purpose. | ADVERT (4) with the location flag and node type chat or sensor |
-| `gdpr.forward_direct off` | Direct messages, logins and their acknowledgements: who talks to whom, and the full public key of a companion logging in. | TXT_MSG (2), ANON_REQ (7), ACK (3), and a MULTIPART (10) of ACKs |
+| `gdpr.forward_direct off` | Direct messages, logins, their acknowledgements and the paths returned for them: who talks to whom, and the full public key of a companion logging in. | TXT_MSG (2), ANON_REQ (7), ACK (3), PATH (8), and a MULTIPART (10) of ACKs |
 | `gdpr.forward_unknown off` | Packet types whose content is not documented, so it cannot be judged. | MULTIPART (10), reserved 12-14, RAW_CUSTOM (15) |
 | `gdpr.broker_email off` | The `email` claim in the token the node logs in to the broker with (set by `mqtt.email`). The broker operator, not subscribers, sees this token. The `owner` claim stays: brokers may use it to register the node. | (login token) |
 
@@ -83,7 +83,7 @@ set gdpr.channels none                          # clear the list
 | `gdpr.extra.forward_path off` | The relay path: which repeaters a packet passed. Removed from `raw` and from the JSON `path`; `len` is corrected. | The packet `hash` is unchanged, so the record still joins other observers' copies. |
 | `gdpr.extra.forward_signal off` | `SNR`, `RSSI` and `score` (score is derived from SNR). | |
 | `gdpr.extra.forward_companion_adverts off` | Every companion advert, with or without a position. The observer's own advert is kept. | ADVERT (4) of node type chat |
-| `gdpr.extra.forward_telemetry off` | Requests and responses. Telemetry travels encrypted inside them and cannot be singled out, so all of them go. | REQ (0), RESPONSE (1); PATH (8) stays |
+| `gdpr.extra.forward_telemetry off` | Requests and responses. Telemetry travels encrypted inside them and cannot be singled out, so all of them go. | REQ (0), RESPONSE (1); PATH (8) follows `forward_direct` |
 | `gdpr.extra.forward_trace off` | Trace packets: a route someone traced, with the link quality hop by hop. | TRACE (9). A TRACE is also withheld when `forward_path` or `forward_signal` is off, because its path holds per-hop SNR and is part of its hash. |
 | `gdpr.extra.forward_discovery off` | Discovery packets, which carry node keys. | CONTROL (11) |
 
