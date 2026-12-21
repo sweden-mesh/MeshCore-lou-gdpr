@@ -368,21 +368,10 @@ RX/TX, filter, and neighbors changes apply live. `get mqtt.analyzer.us` and
 
 ### Personal Data (gdpr)
 
-The `gdpr` settings withhold kinds of personal data from MQTT: channel messages, direct
-messages, companion positions and adverts, relay paths, signal values, the observer's name.
-They change only what is published; the node hears, relays and answers as before.
-
-| Command | Purpose | Default |
-|---------|---------|---------|
-| `get/set gdpr enable\|disable` | Set every standard switch to withhold, or back to forward; `get` shows `on`, `partial` or `off` | off |
-| `get/set gdpr.extra enable\|disable` | The same for the extra group; `gdpr` never touches it | off |
-| `get/set gdpr.<switch> on\|off` | One switch, e.g. `gdpr.forward_public off`, `gdpr.extra.hash_names on` | forward all |
-| `get/set gdpr.channels <#a,#b,...\|none>` | Hashtag channels told apart from private ones (up to 8) | none |
-
-A main switch sets defaults once; each switch can then be changed on its own. Changes apply
-live, except `broker_email`, which applies from the next broker login. While any switch is
-set the status message carries a `gdpr` object (see [Status](#status)). Every switch, what
-it withholds and what consumers see: [docs/gdpr.md](docs/gdpr.md).
+The `gdpr` settings withhold kinds of personal data from MQTT: channel and direct messages,
+companion positions and adverts, relay paths, signal values, the observer's name. Off by
+default; the mesh is untouched. Every command, switch and what consumers see:
+[docs/gdpr.md](docs/gdpr.md).
 
 ### Network and WiFi
 
@@ -611,9 +600,8 @@ All timestamps are UTC with an explicit `+00:00` offset.
 `stats` and its fields are omitted when no value is available. Packet counts are totals
 since boot. `role` names the firmware hosting the observer; older firmware omits it.
 
-While any `gdpr` switch is set, the status also carries a `gdpr` object: both group states
-and every switch with the value `get` shows (`"gdpr": {"gdpr": "partial", "extra": "off",
-"forward_public": "on", ...}`). It is absent while every switch is at its default.
+While any `gdpr` switch is set, the status also carries a `gdpr` object
+([docs/gdpr.md](docs/gdpr.md#what-a-consumer-sees)).
 
 After a panic, every status message for the rest of that boot also carries the record
 `get crash` prints, read from the flash core dump:

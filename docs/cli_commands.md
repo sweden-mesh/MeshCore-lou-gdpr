@@ -1522,14 +1522,9 @@ See [Recover one broker](../MQTT_IMPLEMENTATION.md#recover-one-broker).
 - `get gdpr.<switch>`, `set gdpr.<switch> <on|off>`
 - `get gdpr.channels`, `set gdpr.channels <#name,...|none>`
 
-**Parameters:**
-- `enable`: set every switch of the group to withhold; `disable`: set them back to forward
-- `<switch>`: `forward_public`, `forward_hash_channels`, `forward_private_channels`, `forward_positions`, `forward_direct`, `forward_unknown`, `broker_email`, and in the extra group `extra.forward_wardriving`, `extra.hash_names`, `extra.forward_path`, `extra.forward_signal`, `extra.forward_companion_adverts`, `extra.forward_telemetry`, `extra.forward_trace`, `extra.forward_discovery`
-- `channels`: up to 8 hashtag names, comma separated, `#` optional, 23 characters each
-
 **Default:** every switch forwards; `get gdpr` and `get gdpr.extra` show `off`; no channels listed
 
-> **Note:** A `forward_*` or `broker_email` switch withholds when `off`; `extra.hash_names` replaces the observer's name with its key prefix when `on`. `get gdpr` shows `on`, `partial` or `off`. The main switches set defaults once and `gdpr` never touches the extra group. Only what is published to MQTT changes; the mesh is untouched. Takes effect immediately, except `broker_email`, which applies from the next broker login. See [gdpr.md](gdpr.md).
+> **Note:** Only what is published to MQTT changes; the mesh is untouched. Every switch, what it withholds and when it applies: [gdpr.md](gdpr.md).
 
 ---
 

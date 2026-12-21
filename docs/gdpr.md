@@ -43,7 +43,8 @@ After a main switch, each switch can be changed on its own. `gdpr` never touches
 
 Each single switch is set with `set gdpr.<name> on|off` and read with `get gdpr.<name>`. A `forward_*`
 switch withholds when it is **off**; `hash_names` withholds (replaces) when it is **on**; `broker_email`
-withholds when it is **off**. Every setting is saved and survives a restart.
+withholds when it is **off**. Every setting is saved, survives a restart and applies at once, except
+`broker_email`, which applies from the next broker login.
 
 ## Standard group
 
