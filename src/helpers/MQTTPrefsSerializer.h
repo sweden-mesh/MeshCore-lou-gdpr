@@ -2,6 +2,7 @@
 
 #include <helpers/ConfigSerializer.h>
 #include <helpers/MQTTConnectionPolicy.h>
+#include <helpers/MQTTGdprSettings.h>
 #include <helpers/MQTTObserverValidation.h>
 #include <helpers/MQTTPresets.h>
 #include <helpers/MQTTNeighborsPolicy.h>
@@ -502,6 +503,49 @@ class MQTTPrefsSerializer : public ConfigSerializer {
     }
   };
 
+  static_assert(sizeof(MQTTPrefs::gdpr_channels) / sizeof(MQTTPrefs::gdpr_channels[0]) ==
+                    MQTTGdpr::kMaxChannels, "gdpr channel capacity");
+  static_assert(sizeof(MQTTPrefs::gdpr_channels[0]) == MQTTGdpr::kChannelNameSize,
+                "gdpr channel name size");
+
+  // Absent group keeps the all-forward default, so older files load as stock.
+  class GdprPrefs : public ConfigSerializer {
+    MQTTPrefs* _prefs;
+    int32_t _flags;
+    bool _seen_flags = false;
+    bool _seen_ch[MQTTGdpr::kMaxChannels] = {};
+  protected:
+    void structure() override {
+      defStrict("flags", _flags, _seen_flags);
+      defStrict("ch1", _prefs->gdpr_channels[0], sizeof(_prefs->gdpr_channels[0]), _seen_ch[0]);
+      defStrict("ch2", _prefs->gdpr_channels[1], sizeof(_prefs->gdpr_channels[1]), _seen_ch[1]);
+      defStrict("ch3", _prefs->gdpr_channels[2], sizeof(_prefs->gdpr_channels[2]), _seen_ch[2]);
+      defStrict("ch4", _prefs->gdpr_channels[3], sizeof(_prefs->gdpr_channels[3]), _seen_ch[3]);
+      defStrict("ch5", _prefs->gdpr_channels[4], sizeof(_prefs->gdpr_channels[4]), _seen_ch[4]);
+      defStrict("ch6", _prefs->gdpr_channels[5], sizeof(_prefs->gdpr_channels[5]), _seen_ch[5]);
+      defStrict("ch7", _prefs->gdpr_channels[6], sizeof(_prefs->gdpr_channels[6]), _seen_ch[6]);
+      defStrict("ch8", _prefs->gdpr_channels[7], sizeof(_prefs->gdpr_channels[7]), _seen_ch[7]);
+    }
+  public:
+    explicit GdprPrefs(MQTTPrefs* prefs) : _prefs(prefs), _flags(prefs->gdpr_flags) {}
+    void apply(bool* repaired) {
+      // Unknown bits are a newer firmware's switches; dropping them forwards
+      // that kind, which is what this firmware does anyway.
+      if (_flags < 0 || _flags > 0xFFFF || (_flags & ~MQTTGdpr::kAllMask) != 0) {
+        _flags = (_flags < 0 || _flags > 0xFFFF) ? 0 : (_flags & MQTTGdpr::kAllMask);
+        *repaired = true;
+      }
+      for (size_t i = 0; i < MQTTGdpr::kMaxChannels; ++i) {
+        char* name = _prefs->gdpr_channels[i];
+        if (name[0] != '\0' && !MQTTGdpr::channelNameValid(name)) {
+          memset(name, 0, sizeof(_prefs->gdpr_channels[i]));
+          *repaired = true;
+        }
+      }
+      _prefs->gdpr_flags = static_cast<uint16_t>(_flags);
+    }
+  };
+
   MQTTPrefs* _prefs;
   int32_t _version = MQTT_PREFS_JSON_FORMAT_VERSION;
   bool _seen_version = false;
@@ -514,6 +558,7 @@ class MQTTPrefsSerializer : public ConfigSerializer {
   DisplayPrefs _display;
   MQTTPollPrefsSerializer _poll;
   WebConfigPrefs _webconfig;
+  GdprPrefs _gdpr;
 
 protected:
   void structure() override {
@@ -527,6 +572,7 @@ protected:
     def("display", _display);
     def("poll", _poll);
     def("webconfig", _webconfig);
+    def("gdpr", _gdpr);
   }
 
 public:
@@ -534,7 +580,8 @@ public:
       : _prefs(prefs), _wifi(prefs),
         _time(prefs, repair_defaults ? repair_defaults : prefs),
         _mqtt(prefs, repair_defaults ? repair_defaults : prefs), _snmp(prefs),
-        _radio(prefs), _alert(prefs), _display(prefs), _poll(prefs), _webconfig(prefs) {}
+        _radio(prefs), _alert(prefs), _display(prefs), _poll(prefs), _webconfig(prefs),
+        _gdpr(prefs) {}
 
   bool hasSupportedVersion() const {
     return _seen_version && _version == MQTT_PREFS_JSON_FORMAT_VERSION;
@@ -555,6 +602,7 @@ public:
     _display.apply(repaired);
     _poll.apply(repaired);
     _webconfig.apply(repaired);
+    _gdpr.apply(repaired);
     return true;
   }
 

@@ -175,6 +175,14 @@ struct MQTTPrefs {
   // Start the LAN web panel on every boot once the network is up (webconfig.autostart).
   // Runtime only, like display_timeout_secs; default 0.
   uint8_t webconfig_autostart;
+
+  // Personal-data forwarding switches (gdpr.*): one MQTTGdpr bit per switch, a
+  // set bit withholds that kind from MQTT, 0 is stock behaviour. Runtime only,
+  // like display_timeout_secs; default 0.
+  uint16_t gdpr_flags;
+  // Hashtag channels gdpr.forward_hash_channels recognises, "#name" each; an
+  // empty entry is unused. The bridge derives their keys when the list changes.
+  char gdpr_channels[8][24];
 };
 
 static inline bool mqttNetworkSetupComplete(const MQTTPrefs* prefs) {
