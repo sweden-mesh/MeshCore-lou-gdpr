@@ -11,7 +11,8 @@ namespace MQTTGdpr {
 
 static_assert(kTypeGrpTxt == PAYLOAD_TYPE_GRP_TXT && kTypeGrpData == PAYLOAD_TYPE_GRP_DATA &&
                   kTypeAdvert == PAYLOAD_TYPE_ADVERT && kTypeTrace == PAYLOAD_TYPE_TRACE &&
-                  kTypeControl == PAYLOAD_TYPE_CONTROL && kTypeAnonReq == PAYLOAD_TYPE_ANON_REQ,
+                  kTypeControl == PAYLOAD_TYPE_CONTROL && kTypeAnonReq == PAYLOAD_TYPE_ANON_REQ &&
+                  kTypeMultipart == PAYLOAD_TYPE_MULTIPART && kTypeAck == PAYLOAD_TYPE_ACK,
               "MQTTGdpr payload types must match src/Packet.h");
 static_assert(kAdvertChat == ADV_TYPE_CHAT && kAdvertSensor == ADV_TYPE_SENSOR,
               "MQTTGdpr advert kinds must match AdvertDataHelpers.h");
@@ -111,6 +112,8 @@ PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *
     // could put the key in front of another node's position and have it forwarded.
     facts.ownAdvert = ownPubKey != nullptr && packet.payload_len >= PUB_KEY_SIZE &&
                       memcmp(packet.payload, ownPubKey, PUB_KEY_SIZE) == 0 && advertSigned(packet);
+  } else if (facts.payloadType == kTypeMultipart && packet.payload_len > 0) {
+    facts.multipartType = packet.payload[0] & 0x0F;
   }
   return facts;
 }

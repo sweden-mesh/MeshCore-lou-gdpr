@@ -29,6 +29,12 @@ PacketFacts advert(uint8_t advType, bool position, bool own = false) {
   return f;
 }
 
+PacketFacts multipart(uint8_t partType) {
+  PacketFacts f = type(MQTTGdpr::kTypeMultipart);
+  f.multipartType = partType;
+  return f;
+}
+
 bool kept(const PacketFacts &f, uint16_t flags) {
   return MQTTGdpr::decide(f, flags).keep;
 }
@@ -64,6 +70,7 @@ std::vector<Case> everyKind() {
     { "path", type(8) },
     { "trace", type(9) },
     { "multipart", type(10) },
+    { "multipart ack", multipart(MQTTGdpr::kTypeAck) },
     { "control", type(11) },
     { "reserved 12", type(12) },
     { "reserved 13", type(13) },
@@ -97,8 +104,9 @@ TEST(MQTTGdprFilter, EachStandardSwitchDropsOnlyItsKinds) {
   expectDrops(MQTTGdpr::kHashChannels, { "hashtag grp_txt" });
   expectDrops(MQTTGdpr::kPrivateChannels, { "private grp_txt", "private grp_data" });
   expectDrops(MQTTGdpr::kPositions, { "chat advert + position", "sensor advert + position" });
-  expectDrops(MQTTGdpr::kDirect, { "txt_msg", "anon_req", "ack" });
-  expectDrops(MQTTGdpr::kUnknown, { "multipart", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
+  expectDrops(MQTTGdpr::kDirect, { "txt_msg", "anon_req", "ack", "multipart ack" });
+  expectDrops(MQTTGdpr::kUnknown,
+              { "multipart", "multipart ack", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
   expectDrops(MQTTGdpr::kBrokerEmail, {});
 }
 
@@ -130,7 +138,7 @@ TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
   expectDrops(enabled,
               { "public grp_txt", "public grp_data", "hashtag grp_txt", "private grp_txt", "private grp_data",
                 "chat advert + position", "sensor advert + position", "txt_msg", "anon_req", "ack",
-                "multipart", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
+                "multipart", "multipart ack", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
 
   // Back on on its own; the rest of the group stays off.
   const MQTTGdpr::Switch *pub = MQTTGdpr::findSwitch("forward_public", 14);
@@ -166,6 +174,7 @@ TEST(MQTTGdprFilter, ExtraGroupIsIndependentOfTheMainSwitch) {
                                     "trace",
                                     "control",
                                     "multipart",
+                                    "multipart ack",
                                     "raw_custom",
                                     "reserved 12",
                                     "reserved 13",

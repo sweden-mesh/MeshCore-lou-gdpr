@@ -214,6 +214,16 @@ TEST(MQTTGdprChannel, FactsOfAdverts) {
   EXPECT_FALSE(f.advertHasPosition);
 }
 
+TEST(MQTTGdprChannel, FactsOfMultipart) {
+  // Mesh::createMultiAck: (parts remaining << 4) | ACK, then the 4-byte ack.
+  const mesh::Packet multiAck = packetOf(PAYLOAD_TYPE_MULTIPART, { 0x23, 1, 2, 3, 4 });
+  const MQTTGdpr::PacketFacts f = MQTTGdpr::factsFor(multiAck, MQTTGdpr::kDirect, nullptr, nullptr);
+  EXPECT_EQ(PAYLOAD_TYPE_ACK, f.multipartType);
+  EXPECT_FALSE(MQTTGdpr::decide(f, MQTTGdpr::kDirect).keep);
+  EXPECT_EQ(0, MQTTGdpr::factsFor(packetOf(PAYLOAD_TYPE_MULTIPART, {}), MQTTGdpr::kDirect, nullptr, nullptr)
+                   .multipartType);
+}
+
 int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

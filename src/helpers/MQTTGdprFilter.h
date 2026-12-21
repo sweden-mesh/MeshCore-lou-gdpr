@@ -28,7 +28,8 @@ struct PacketFacts {
   ChannelClass channel = ChannelClass::None; // payload types 5 and 6 only
   uint8_t advertType = 0;                    // ADV_TYPE_* of an advert's app data
   bool advertHasPosition = false;
-  bool ownAdvert = false; // the advert is signed by this observer's key
+  bool ownAdvert = false;    // the advert is signed by this observer's key
+  uint8_t multipartType = 0; // MULTIPART only: the type of its parts
 };
 
 static const uint8_t kStripPath = 1u << 0;   // path_len 0, path gone from raw and JSON
@@ -98,6 +99,10 @@ inline bool payloadWithheld(const PacketFacts &facts, uint16_t flags) {
     return (flags & (kTrace | kPath | kSignal)) != 0;
   case kTypeControl:
     return (flags & kDiscovery) != 0;
+  case kTypeMultipart:
+    // Mesh::createMultiAck: an acknowledgement in parts is still one.
+    if (facts.multipartType == kTypeAck && (flags & kDirect) != 0) return true;
+    return (flags & kUnknown) != 0;
   default:
     // MULTIPART, RAW_CUSTOM and the reserved 12-14: no documented layout.
     return (flags & kUnknown) != 0;
