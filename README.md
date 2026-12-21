@@ -1,3 +1,15 @@
+# MeshCore Observer, GDPR edition
+
+**This is the MeshCore MQTT Observer with one addition: the owner decides what personal data it forwards to
+MQTT.** The standard Observer forwards every packet it hears to the broker: direct messages and logins,
+readable channel messages, companions' positions and names, relay paths and signal values. This edition adds
+`gdpr` settings that withhold each of those kinds on its own, from a single `set gdpr enable` to a switch per
+kind, and announces in its status message what it withholds. The mesh itself is untouched: the node hears,
+relays and answers exactly as the standard firmware does. With no `gdpr` setting it forwards exactly what the
+standard Observer forwards, and everything else is agessaman's Observer unchanged.
+
+**Every setting, what it withholds and what consumers see: [docs/gdpr.md](./docs/gdpr.md).**
+
 ## About MeshCore
 
 MeshCore is a lightweight, portable C++ library that enables multi-hop packet routing for embedded projects using LoRa and other packet radios. It is designed for developers who want to create resilient, decentralized communication networks that work without the internet.
