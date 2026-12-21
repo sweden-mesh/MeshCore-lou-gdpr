@@ -531,8 +531,11 @@ class MQTTPrefsSerializer : public ConfigSerializer {
     void apply(bool* repaired) {
       // Unknown bits are a newer firmware's switches; dropping them forwards
       // that kind, which is what this firmware does anyway.
-      if (_flags < 0 || _flags > 0xFFFF || (_flags & ~MQTTGdpr::kAllMask) != 0) {
-        _flags = (_flags < 0 || _flags > 0xFFFF) ? 0 : (_flags & MQTTGdpr::kAllMask);
+      if (_flags < 0 || _flags > 0xFFFF) {
+        _flags = 0;
+        *repaired = true;
+      } else if ((_flags & ~MQTTGdpr::kAllMask) != 0) {
+        _flags &= MQTTGdpr::kAllMask;
         *repaired = true;
       }
       for (size_t i = 0; i < MQTTGdpr::kMaxChannels; ++i) {
