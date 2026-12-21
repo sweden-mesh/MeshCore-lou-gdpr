@@ -77,7 +77,7 @@ ChannelClass classifyChannel(const uint8_t *payload, int payloadLen, const Chann
   // Before the listed names, so #wardriving follows its own switch even if listed.
   if (channelMatches(kWardrivingKey, payload, payloadLen)) return ChannelClass::Wardriving;
   if (listed != nullptr) {
-    for (uint8_t i = 0; i < listed->count && i < kMaxChannels; ++i) {
+    for (uint8_t i = 0; i < listed->count; ++i) {
       if (channelMatches(listed->keys[i], payload, payloadLen)) return ChannelClass::Hashtag;
     }
   }

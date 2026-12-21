@@ -106,7 +106,7 @@ inline bool payloadWithheld(const PacketFacts &facts, uint16_t flags) {
     if (facts.multipartType == kTypeAck && (flags & kDirect) != 0) return true;
     return (flags & kUnknown) != 0;
   default:
-    // MULTIPART, RAW_CUSTOM and the reserved 12-14: no documented layout.
+    // RAW_CUSTOM and the reserved 12-14: no documented layout.
     return (flags & kUnknown) != 0;
   }
 }

@@ -44,7 +44,7 @@
 // Effective MQTT origin: empty mqtt_origin follows node_name; otherwise mqtt_origin override (quotes stripped).
 // gdpr.extra.hash_names replaces either with the key prefix, on every topic.
 static void applyEffectiveOrigin(const char *node_name, const MQTTPrefs *obs, char *dest, size_t dest_size,
-                                 const uint8_t *selfPubKey = nullptr) {
+                                 const uint8_t *selfPubKey) {
   if (!node_name || !obs || !dest || dest_size == 0) return;
   if (selfPubKey && (obs->gdprFlags & MQTTGdpr::kHashNames)) {
     MQTTGdpr::hashedOrigin(selfPubKey, dest, dest_size);
@@ -4323,8 +4323,7 @@ void MQTTBridge::sendPacket(mesh::Packet *packet) {
 }
 
 // One decision per packet, before the queue copy, so a withheld kind never
-// reaches either core's queue, the packets topic or the raw topic. Stock
-// behaviour (no gdpr switch set) costs one load and a compare.
+// reaches either core's queue, the packets topic or the raw topic.
 bool MQTTBridge::gdprAllows(const mesh::Packet *packet, uint8_t *strip) {
   *strip = 0;
   const uint16_t flags = _obs->gdprFlags; // load once: a live CLI change must not split this packet
