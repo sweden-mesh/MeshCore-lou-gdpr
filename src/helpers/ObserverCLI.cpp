@@ -428,8 +428,6 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
       strcpy(reply, "Error: use on or off");
     }
   } else if (memcmp(config, "gdpr ", 5) == 0 || memcmp(config, "gdpr.extra ", 11) == 0) {
-    // Main switches set defaults: every switch of the group once, each one can
-    // then be changed on its own. gdpr never touches the extra group.
     const bool extra = config[4] == '.';
     bool enable = false;
     if (!MQTTGdpr::parseEnable(&config[extra ? 11 : 5], &enable)) {
@@ -1081,11 +1079,10 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
     char effective_origin[32];
     MQTTBridge::getEffectiveMqttOrigin(_callbacks->getObserverNodeName(), &_mqtt_prefs, effective_origin, sizeof(effective_origin));
     // The CLI has no node key; say that the topics carry its prefix instead.
-    sprintf(reply,
+    sprintf(reply, "> %s%s", effective_origin,
             (_mqtt_prefs.gdprFlags & MQTTGdpr::kHashNames)
-                ? "> %s (published as key prefix: gdpr.extra.hash_names on)"
-                : "> %s",
-            effective_origin);
+                ? " (published as key prefix: gdpr.extra.hash_names on)"
+                : "");
   } else if (memcmp(config, "mqtt.iata", 9) == 0) {
     sprintf(reply, "> %s", _mqtt_prefs.mqtt_iata);
   } else if (memcmp(config, "mqtt.presets", 12) == 0 && (config[12] == '\0' || config[12] == ' ')) {

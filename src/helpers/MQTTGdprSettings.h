@@ -171,8 +171,8 @@ inline bool parseOnOff(const char *value, bool *onOut) {
   return false;
 }
 
-// A stored channel name: '#' plus 1..22 printable ASCII characters, no space
-// or comma (the list separator).
+// A stored channel name: '#' plus 1..22 printable ASCII characters, no space,
+// comma (the list separator) or second '#'.
 inline bool channelNameValid(const char *name) {
   if (name == nullptr || name[0] != '#') return false;
   const size_t len = strlen(name);
@@ -212,7 +212,7 @@ inline bool parseChannelList(const char *input, char names[kMaxChannels][kChanne
       while (te > tb && (te[-1] == ' ' || te[-1] == '\t'))
         te--;
 
-      char name[kChannelNameSize + 1];
+      char name[kChannelNameSize];
       size_t n = static_cast<size_t>(te - tb);
       const bool hasHash = n > 0 && *tb == '#';
       if (n == 0 || n + (hasHash ? 0 : 1) >= kChannelNameSize) return false;
