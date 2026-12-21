@@ -496,7 +496,7 @@ TEST(MQTTPayloadBuilder, WorstCaseStatusDropsCrashInsteadOfOverflowing) {
 // The production status buffer must keep the crash field at the same field maxima.
 // Overflow drops the field and the bridge then never marks the stored dump published.
 TEST(MQTTPayloadBuilder, WorstCaseStatusKeepsWidestCrashInProductionBuffer) {
-  constexpr size_t kStatusJsonBufferSize = 1280; // the pre-gdpr ceiling: stock status still fits it
+  constexpr size_t kStatusJsonBufferSize = 1280;  // the pre-gdpr ceiling: stock status still fits it
   const std::string origin(31, '"');
   const std::string origin_id(64, 'A');
   const std::string model(63, 'M');
