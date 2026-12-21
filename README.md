@@ -1,4 +1,4 @@
-# MeshCore Observer, GDPR edition
+# ⚠️ MeshCore Observer, GDPR edition
 
 **This is the MeshCore MQTT Observer with one addition: the owner decides what personal data it forwards to
 MQTT.** The standard Observer forwards every packet it hears to the broker: direct messages and logins,
@@ -9,6 +9,13 @@ relays and answers exactly as the standard firmware does. With no `gdpr` setting
 standard Observer forwards, and everything else is agessaman's Observer unchanged.
 
 **Every setting, what it withholds and what consumers see: [docs/gdpr.md](./docs/gdpr.md).**
+
+---
+
+> **Below this line: the standard MeshCore Observer README, unchanged from
+> [agessaman/MeshCore](https://github.com/agessaman/MeshCore).**
+
+---
 
 ## About MeshCore
 
