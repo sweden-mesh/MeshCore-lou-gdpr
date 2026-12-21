@@ -21,19 +21,12 @@ static_assert(kAdvertChat == ADV_TYPE_CHAT && kAdvertSensor == ADV_TYPE_SENSOR,
 //   echo 'izOH6cXN6mrJ5e26oRXNcg==' | base64 -d | xxd -p -c 16      (Public)
 //   printf '#wardriving' | openssl dgst -sha256 | cut -c1-32
 // and the hash byte is the first byte of sha256 over those 16 bytes.
-static const ChannelKey kPublicKey = { 0x11,
-                                       { 0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed,
-                                         0xba, 0xa1, 0x15, 0xcd, 0x72 } };
-static const ChannelKey kWardrivingKey = { 0x81,
-                                           { 0xe3, 0xc2, 0x64, 0x91, 0xe9, 0xcd, 0x32, 0x1e, 0x3a, 0x6b, 0xe5,
-                                             0x0d, 0x57, 0xd5, 0x4a, 0xcf } };
-
-const ChannelKey &publicKey() {
-  return kPublicKey;
-}
-const ChannelKey &wardrivingKey() {
-  return kWardrivingKey;
-}
+const ChannelKey kPublicKey = { 0x11,
+                                { 0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba,
+                                  0xa1, 0x15, 0xcd, 0x72 } };
+const ChannelKey kWardrivingKey = { 0x81,
+                                    { 0xe3, 0xc2, 0x64, 0x91, 0xe9, 0xcd, 0x32, 0x1e, 0x3a, 0x6b, 0xe5, 0x0d,
+                                      0x57, 0xd5, 0x4a, 0xcf } };
 
 ChannelKey hashtagKey(const char *name) {
   ChannelKey out;

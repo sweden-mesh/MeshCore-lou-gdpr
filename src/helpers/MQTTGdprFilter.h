@@ -14,8 +14,8 @@ class Packet;
 // A kind of personal data that lives in the payload (message text, an advert's
 // position or name) is dropped whole, never edited: editing a payload breaks the
 // advert signature and splits the packet hash from every other observer's. Only
-// data outside the hash is stripped in place: the path, the radio signal and the
-// observer's own name (`origin`).
+// data outside the hash is stripped in place: the path and the radio signal. The
+// observer's own name (`origin`) is replaced where the bridge builds it (hashedOrigin).
 namespace MQTTGdpr {
 
 // Which key a channel packet (GRP_TXT, GRP_DATA) verifies under. The node has no
@@ -34,7 +34,6 @@ struct PacketFacts {
 
 static const uint8_t kStripPath = 1u << 0;   // path_len 0, path gone from raw and JSON
 static const uint8_t kStripSignal = 1u << 1; // SNR, RSSI and score omitted
-static const uint8_t kStripOrigin = 1u << 2; // origin is the key prefix, not the name
 
 struct Decision {
   bool keep;
@@ -120,7 +119,6 @@ inline Decision decide(const PacketFacts &facts, uint16_t flags) {
   }
   if (flags & kPath) d.strip |= kStripPath;
   if (flags & kSignal) d.strip |= kStripSignal;
-  if (flags & kHashNames) d.strip |= kStripOrigin;
   return d;
 }
 
@@ -152,8 +150,8 @@ ChannelKey hashtagKey(const char *name);
 bool refreshChannelKeys(const char names[kMaxChannels][kChannelNameSize], ChannelKeys *keys);
 
 // The built-in keys: Public and #wardriving.
-const ChannelKey &publicKey();
-const ChannelKey &wardrivingKey();
+extern const ChannelKey kPublicKey;
+extern const ChannelKey kWardrivingKey;
 
 // True when a GRP_TXT/GRP_DATA payload ([channel hash][MAC][ciphertext])
 // carries this key's hash and its MAC verifies, as Mesh::onRecvPacket checks it.
@@ -174,7 +172,7 @@ PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *
 // instead), so it is unchanged. `raw` may be null.
 void stripPath(mesh::Packet *packet, uint8_t *raw, uint8_t *rawLen);
 
-// kStripOrigin: `origin` becomes the first 6 bytes of the node key as 12
+// gdpr.extra.hash_names: `origin` becomes the first 6 bytes of the node key as 12
 // uppercase hex characters, the same digits that start `origin_id`.
 static const size_t kHashedOriginLen = 12;
 void hashedOrigin(const uint8_t *pubKey, char *out, size_t outSize);

@@ -81,33 +81,33 @@ TEST(MQTTGdprChannel, HashtagKeysAreSha256OfTheName) {
 
   // The built-in #wardriving key is exactly the derived one.
   const MQTTGdpr::ChannelKey wardriving = MQTTGdpr::hashtagKey("#wardriving");
-  EXPECT_EQ(0, memcmp(&wardriving, &MQTTGdpr::wardrivingKey(), sizeof(wardriving)));
+  EXPECT_EQ(0, memcmp(&wardriving, &MQTTGdpr::kWardrivingKey, sizeof(wardriving)));
 
   // Public's hash byte is sha256 of its key, like any channel.
   uint8_t hash = 0;
-  mesh::Utils::sha256(&hash, 1, MQTTGdpr::publicKey().key, 16);
-  EXPECT_EQ(hash, MQTTGdpr::publicKey().hash);
+  mesh::Utils::sha256(&hash, 1, MQTTGdpr::kPublicKey.key, 16);
+  EXPECT_EQ(hash, MQTTGdpr::kPublicKey.hash);
   EXPECT_EQ(fromHex("8b3387e9c5cdea6ac9e5edbaa115cd72"),
-            std::vector<uint8_t>(MQTTGdpr::publicKey().key, MQTTGdpr::publicKey().key + 16));
+            std::vector<uint8_t>(MQTTGdpr::kPublicKey.key, MQTTGdpr::kPublicKey.key + 16));
 }
 
 TEST(MQTTGdprChannel, MatchesOnHashAndMac) {
   const std::vector<uint8_t> pub = channelPayload(kPublicMsg);
-  EXPECT_TRUE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), pub.data(), (int)pub.size()));
-  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::wardrivingKey(), pub.data(), (int)pub.size()));
+  EXPECT_TRUE(MQTTGdpr::channelMatches(MQTTGdpr::kPublicKey, pub.data(), (int)pub.size()));
+  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::kWardrivingKey, pub.data(), (int)pub.size()));
 
   // Right hash byte, wrong MAC: a different channel sharing the 1-byte hash.
   std::vector<uint8_t> badMac = channelPayload("11470d");
-  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), badMac.data(), (int)badMac.size()));
+  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::kPublicKey, badMac.data(), (int)badMac.size()));
   // Right MAC, wrong hash byte.
   std::vector<uint8_t> badHash = channelPayload("12470c");
-  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), badHash.data(), (int)badHash.size()));
+  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::kPublicKey, badHash.data(), (int)badHash.size()));
   // Ciphertext that is not whole blocks, and payloads too short to hold a MAC.
   std::vector<uint8_t> ragged = pub;
   ragged.pop_back();
-  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), ragged.data(), (int)ragged.size()));
-  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), pub.data(), 3));
-  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::publicKey(), nullptr, 0));
+  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::kPublicKey, ragged.data(), (int)ragged.size()));
+  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::kPublicKey, pub.data(), 3));
+  EXPECT_FALSE(MQTTGdpr::channelMatches(MQTTGdpr::kPublicKey, nullptr, 0));
 }
 
 TEST(MQTTGdprChannel, ClassifiesPublicWardrivingListedAndPrivate) {
