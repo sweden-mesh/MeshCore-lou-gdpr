@@ -2,7 +2,9 @@
 
 #include <Packet.h>
 #include <Utils.h>
+#include <ed_25519.h>
 #include <gtest/gtest.h>
+#include <helpers/AdvertSignature.h>
 #include <vector>
 
 using MQTTGdpr::ChannelClass;
@@ -55,6 +57,19 @@ std::vector<uint8_t> advertPayload(uint8_t keyByte, uint8_t appFlags) {
   out.push_back(appFlags);
   if (appFlags & 0x10) out.resize(out.size() + 8, 0);
   return out;
+}
+
+// `payload` signed in place by a fixed test key, whose public key goes in `pubOut`.
+void signAdvert(std::vector<uint8_t> *payload, uint8_t pubOut[PUB_KEY_SIZE]) {
+  uint8_t seed[32];
+  memset(seed, 0x5A, sizeof(seed));
+  uint8_t prv[64];
+  ed25519_create_keypair(pubOut, prv, seed);
+  memcpy(payload->data(), pubOut, PUB_KEY_SIZE);
+  uint8_t message[AdvertSignature::kMaxMessageLen];
+  const uint8_t *sig = nullptr;
+  const int len = AdvertSignature::buildMessage(payload->data(), (int)payload->size(), message, &sig);
+  ed25519_sign(payload->data() + PUB_KEY_SIZE + 4, message, len, pubOut, prv);
 }
 
 } // namespace
@@ -172,11 +187,23 @@ TEST(MQTTGdprChannel, FactsOfAdverts) {
   EXPECT_FALSE(f.advertHasPosition);
 
   // The observer's own advert, as sent (tx) or heard back (rx), is kept.
-  const mesh::Packet own = packetOf(PAYLOAD_TYPE_ADVERT, advertPayload(0xAB, 0x80 | 0x10 | 1));
-  f = MQTTGdpr::factsFor(own, MQTTGdpr::kAllMask, ownKey, nullptr);
+  std::vector<uint8_t> ownPayload = advertPayload(0x00, 0x80 | 0x10 | 1);
+  uint8_t signerKey[PUB_KEY_SIZE];
+  signAdvert(&ownPayload, signerKey);
+  const mesh::Packet own = packetOf(PAYLOAD_TYPE_ADVERT, ownPayload);
+  f = MQTTGdpr::factsFor(own, MQTTGdpr::kAllMask, signerKey, nullptr);
   EXPECT_TRUE(f.ownAdvert);
   EXPECT_TRUE(MQTTGdpr::decide(f, MQTTGdpr::kAllMask).keep);
   EXPECT_FALSE(MQTTGdpr::factsFor(own, MQTTGdpr::kAllMask, nullptr, nullptr).ownAdvert);
+
+  // The key is public: an advert that only carries it, unsigned, is withheld.
+  const mesh::Packet forged = packetOf(PAYLOAD_TYPE_ADVERT, advertPayload(0xAB, 0x80 | 0x10 | 1));
+  f = MQTTGdpr::factsFor(forged, MQTTGdpr::kPositions, ownKey, nullptr);
+  EXPECT_FALSE(f.ownAdvert);
+  EXPECT_FALSE(MQTTGdpr::decide(f, MQTTGdpr::kPositions).keep);
+  mesh::Packet tampered = own;
+  tampered.payload[tampered.payload_len - 1] ^= 0x01; // the position, after signing
+  EXPECT_FALSE(MQTTGdpr::factsFor(tampered, MQTTGdpr::kPositions, signerKey, nullptr).ownAdvert);
 
   // An advert cut off before its app data has no kind or position to go on.
   std::vector<uint8_t> shortPayload(PUB_KEY_SIZE + 4 + SIGNATURE_SIZE, 0x01);

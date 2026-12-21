@@ -28,7 +28,7 @@ struct PacketFacts {
   ChannelClass channel = ChannelClass::None; // payload types 5 and 6 only
   uint8_t advertType = 0;                    // ADV_TYPE_* of an advert's app data
   bool advertHasPosition = false;
-  bool ownAdvert = false; // the advert carries this observer's key
+  bool ownAdvert = false; // the advert is signed by this observer's key
 };
 
 static const uint8_t kStripPath = 1u << 0;   // path_len 0, path gone from raw and JSON

@@ -4,6 +4,7 @@
 #include <Packet.h>
 #include <Utils.h>
 #include <helpers/AdvertDataHelpers.h>
+#include <helpers/AdvertSignature.h>
 #include <string.h>
 
 namespace MQTTGdpr {
@@ -82,6 +83,14 @@ ChannelClass classifyChannel(const uint8_t *payload, int payloadLen, const Chann
   return ChannelClass::Private;
 }
 
+// Mesh::onRecvPacket's check, for an advert that claims this observer's key.
+static bool advertSigned(const mesh::Packet &packet) {
+  uint8_t message[AdvertSignature::kMaxMessageLen];
+  const uint8_t *sig = nullptr;
+  const int len = AdvertSignature::buildMessage(packet.payload, packet.payload_len, message, &sig);
+  return len >= 0 && mesh::Identity(packet.payload).verify(sig, message, len);
+}
+
 PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *ownPubKey,
                      const ChannelKeys *listed) {
   PacketFacts facts;
@@ -98,8 +107,10 @@ PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *
       facts.advertType = advFlags & 0x0F;
       facts.advertHasPosition = (advFlags & ADV_LATLON_MASK) != 0;
     }
+    // The key is public: only a signed advert is this observer's own, or anyone
+    // could put the key in front of another node's position and have it forwarded.
     facts.ownAdvert = ownPubKey != nullptr && packet.payload_len >= PUB_KEY_SIZE &&
-                      memcmp(packet.payload, ownPubKey, PUB_KEY_SIZE) == 0;
+                      memcmp(packet.payload, ownPubKey, PUB_KEY_SIZE) == 0 && advertSigned(packet);
   }
   return facts;
 }
