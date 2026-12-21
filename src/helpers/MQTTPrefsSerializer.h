@@ -504,16 +504,17 @@ class MQTTPrefsSerializer : public ConfigSerializer {
   };
 
   static_assert(sizeof(MQTTPrefs::gdpr_channels) / sizeof(MQTTPrefs::gdpr_channels[0]) ==
-                    MQTTGdpr::kMaxChannels, "gdpr channel capacity");
-  static_assert(sizeof(MQTTPrefs::gdpr_channels[0]) == MQTTGdpr::kChannelNameSize,
-                "gdpr channel name size");
+                    MQTTGdpr::kMaxChannels,
+                "gdpr channel capacity");
+  static_assert(sizeof(MQTTPrefs::gdpr_channels[0]) == MQTTGdpr::kChannelNameSize, "gdpr channel name size");
 
   // Absent group keeps the all-forward default, so older files load as stock.
   class GdprPrefs : public ConfigSerializer {
-    MQTTPrefs* _prefs;
+    MQTTPrefs *_prefs;
     int32_t _flags;
     bool _seen_flags = false;
     bool _seen_ch[MQTTGdpr::kMaxChannels] = {};
+
   protected:
     void structure() override {
       defStrict("flags", _flags, _seen_flags);
@@ -526,9 +527,10 @@ class MQTTPrefsSerializer : public ConfigSerializer {
       defStrict("ch7", _prefs->gdpr_channels[6], sizeof(_prefs->gdpr_channels[6]), _seen_ch[6]);
       defStrict("ch8", _prefs->gdpr_channels[7], sizeof(_prefs->gdpr_channels[7]), _seen_ch[7]);
     }
+
   public:
-    explicit GdprPrefs(MQTTPrefs* prefs) : _prefs(prefs), _flags(prefs->gdpr_flags) {}
-    void apply(bool* repaired) {
+    explicit GdprPrefs(MQTTPrefs *prefs) : _prefs(prefs), _flags(prefs->gdpr_flags) {}
+    void apply(bool *repaired) {
       // Unknown bits are a newer firmware's switches; dropping them forwards
       // that kind, which is what this firmware does anyway.
       if (_flags < 0 || _flags > 0xFFFF) {
@@ -539,7 +541,7 @@ class MQTTPrefsSerializer : public ConfigSerializer {
         *repaired = true;
       }
       for (size_t i = 0; i < MQTTGdpr::kMaxChannels; ++i) {
-        char* name = _prefs->gdpr_channels[i];
+        char *name = _prefs->gdpr_channels[i];
         if (name[0] != '\0' && !MQTTGdpr::channelNameValid(name)) {
           memset(name, 0, sizeof(_prefs->gdpr_channels[i]));
           *repaired = true;

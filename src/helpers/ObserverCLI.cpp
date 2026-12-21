@@ -136,9 +136,10 @@ static bool isObserverPrefsSetCommand(const char* config) {
 
 // Length of the setting name at the start of a CLI argument: up to the first
 // space, CR, LF or the end.
-static size_t cliKeyLength(const char* config) {
+static size_t cliKeyLength(const char *config) {
   size_t n = 0;
-  while (config[n] != '\0' && config[n] != ' ' && config[n] != '\r' && config[n] != '\n') n++;
+  while (config[n] != '\0' && config[n] != ' ' && config[n] != '\r' && config[n] != '\n')
+    n++;
   return n;
 }
 
@@ -454,7 +455,7 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
     }
   } else if (memcmp(config, "gdpr.", 5) == 0) {
     const size_t name_len = cliKeyLength(&config[5]);
-    const MQTTGdpr::Switch* sw = MQTTGdpr::findSwitch(&config[5], name_len);
+    const MQTTGdpr::Switch *sw = MQTTGdpr::findSwitch(&config[5], name_len);
     bool on = false;
     if (sw == nullptr) {
       strcpy(reply, "Error: unknown gdpr setting");
@@ -1080,8 +1081,10 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
     char effective_origin[32];
     MQTTBridge::getEffectiveMqttOrigin(_callbacks->getObserverNodeName(), &_mqtt_prefs, effective_origin, sizeof(effective_origin));
     // The CLI has no node key; say that the topics carry its prefix instead.
-    sprintf(reply, (_mqtt_prefs.gdpr_flags & MQTTGdpr::kHashNames) ? "> %s (published as key prefix: gdpr.extra.hash_names on)"
-                                                                   : "> %s",
+    sprintf(reply,
+            (_mqtt_prefs.gdpr_flags & MQTTGdpr::kHashNames)
+                ? "> %s (published as key prefix: gdpr.extra.hash_names on)"
+                : "> %s",
             effective_origin);
   } else if (memcmp(config, "mqtt.iata", 9) == 0) {
     sprintf(reply, "> %s", _mqtt_prefs.mqtt_iata);
@@ -1135,8 +1138,7 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
     const size_t key_len = cliKeyLength(config);
     if (key_len == 4 || (key_len == 10 && memcmp(config, "gdpr.extra", 10) == 0)) {
       const uint16_t group = key_len == 4 ? MQTTGdpr::kStandardMask : MQTTGdpr::kExtraMask;
-      sprintf(reply, "> %s",
-              MQTTGdpr::groupStateName(MQTTGdpr::groupState(_mqtt_prefs.gdpr_flags, group)));
+      sprintf(reply, "> %s", MQTTGdpr::groupStateName(MQTTGdpr::groupState(_mqtt_prefs.gdpr_flags, group)));
     } else if (key_len == 13 && memcmp(config, "gdpr.channels", 13) == 0) {
       strcpy(reply, "> ");
       if (!MQTTGdpr::formatChannelList(_mqtt_prefs.gdpr_channels, &reply[2], 160 - 2)) {
@@ -1144,7 +1146,7 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
       } else if (reply[2] == '\0') {
         strcpy(reply, "> none");
       }
-    } else if (const MQTTGdpr::Switch* sw = MQTTGdpr::findSwitch(&config[5], key_len - 5)) {
+    } else if (const MQTTGdpr::Switch *sw = MQTTGdpr::findSwitch(&config[5], key_len - 5)) {
       sprintf(reply, "> %s", MQTTGdpr::switchIsOn(*sw, _mqtt_prefs.gdpr_flags) ? "on" : "off");
     } else {
       strcpy(reply, "Error: unknown gdpr setting");

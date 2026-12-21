@@ -129,16 +129,20 @@ TEST(JWTHelper, EmptyOptionalClaimsAreOmitted) {
 }
 
 // The JSON claims of a token: its middle, base64url-decoded.
-static std::string claimsOf(const char* token) {
-  const char* first = strchr(token, '.');
-  const char* last = strrchr(token, '.');
+static std::string claimsOf(const char *token) {
+  const char *first = strchr(token, '.');
+  const char *last = strrchr(token, '.');
   std::string out;
   uint32_t acc = 0;
   int bits = 0;
-  for (const char* p = first + 1; p < last; ++p) {
+  for (const char *p = first + 1; p < last; ++p) {
     const char c = *p;
-    int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26
-          : c >= '0' && c <= '9' ? c - '0' + 52 : c == '-' ? 62 : c == '_' ? 63 : -1;
+    int v = c >= 'A' && c <= 'Z'   ? c - 'A'
+            : c >= 'a' && c <= 'z' ? c - 'a' + 26
+            : c >= '0' && c <= '9' ? c - '0' + 52
+            : c == '-'             ? 62
+            : c == '_'             ? 63
+                                   : -1;
     if (v < 0) continue;
     acc = (acc << 6) | static_cast<uint32_t>(v);
     bits += 6;
@@ -151,15 +155,13 @@ static std::string claimsOf(const char* token) {
 }
 
 TEST(JWTHelper, GdprBrokerEmailOffDropsOnlyTheEmailClaim) {
-  const Case& c = kCases[1];  // all_claims
+  const Case &c = kCases[1]; // all_claims
   char with_email[kTokenBufSize];
-  ASSERT_TRUE(mint(c, with_email, sizeof(with_email),
-                   MQTTGdpr::brokerEmail(0, c.email)));
+  ASSERT_TRUE(mint(c, with_email, sizeof(with_email), MQTTGdpr::brokerEmail(0, c.email)));
   EXPECT_STREQ(c.expected, with_email);
 
   char without[kTokenBufSize];
-  ASSERT_TRUE(mint(c, without, sizeof(without),
-                   MQTTGdpr::brokerEmail(MQTTGdpr::kBrokerEmail, c.email)));
+  ASSERT_TRUE(mint(c, without, sizeof(without), MQTTGdpr::brokerEmail(MQTTGdpr::kBrokerEmail, c.email)));
   const std::string claims = claimsOf(without);
   EXPECT_EQ(std::string::npos, claims.find("email")) << claims;
   EXPECT_EQ(std::string::npos, claims.find(c.email)) << claims;

@@ -1,32 +1,31 @@
-#include <gtest/gtest.h>
+#include "helpers/MQTTGdprFilter.h"
+#include "helpers/MQTTPayloadBuilder.h"
 
 #include <ArduinoJson.h>
+#include <Packet.h>
+#include <Utils.h>
+#include <gtest/gtest.h>
 #include <math.h>
 #include <string>
 #include <vector>
 
-#include <Packet.h>
-#include <Utils.h>
-#include "helpers/MQTTGdprFilter.h"
-#include "helpers/MQTTPayloadBuilder.h"
-
 namespace {
 
-std::string hex(const uint8_t* data, size_t len) {
+std::string hex(const uint8_t *data, size_t len) {
   std::string out(len * 2, '\0');
   mesh::Utils::toHex(&out[0], data, len);
   return out;
 }
 
 // A packet as the radio delivers it: header, optional transport codes, path, payload.
-mesh::Packet makePacket(uint8_t payload_type, uint8_t route, uint8_t path_len,
-                        std::vector<uint8_t> payload) {
+mesh::Packet makePacket(uint8_t payload_type, uint8_t route, uint8_t path_len, std::vector<uint8_t> payload) {
   mesh::Packet p;
   p.header = static_cast<uint8_t>((payload_type << PH_TYPE_SHIFT) | route);
   p.transport_codes[0] = 0x1234;
   p.transport_codes[1] = 0x5678;
   p.path_len = path_len;
-  for (int i = 0; i < MAX_PATH_SIZE; ++i) p.path[i] = static_cast<uint8_t>(0xA0 + i);
+  for (int i = 0; i < MAX_PATH_SIZE; ++i)
+    p.path[i] = static_cast<uint8_t>(0xA0 + i);
   p.payload_len = static_cast<uint16_t>(payload.size());
   memcpy(p.payload, payload.data(), payload.size());
   return p;
@@ -37,13 +36,13 @@ struct Wire {
   uint8_t len;
 };
 
-Wire wireOf(const mesh::Packet& p) {
+Wire wireOf(const mesh::Packet &p) {
   Wire w;
   w.len = p.writeTo(w.raw);
   return w;
 }
 
-std::string hashOf(const mesh::Packet& p) {
+std::string hashOf(const mesh::Packet &p) {
   uint8_t h[MAX_HASH_SIZE];
   p.calculatePacketHash(h);
   return hex(h, sizeof(h));
@@ -51,7 +50,7 @@ std::string hashOf(const mesh::Packet& p) {
 
 // The arguments MQTTMessageBuilder::buildPacketJSONFromRaw derives from the
 // queued copy, for an rx packet.
-JsonDocument packetJson(const mesh::Packet& p, const Wire& w, float snr, float rssi, float score) {
+JsonDocument packetJson(const mesh::Packet &p, const Wire &w, float snr, float rssi, float score) {
   const bool has_path = p.isRouteDirect() && p.getPathHashCount() > 0;
   const std::string raw = hex(w.raw, w.len);
   const std::string hash = hashOf(p);
@@ -70,11 +69,12 @@ JsonDocument packetJson(const mesh::Packet& p, const Wire& w, float snr, float r
 
 std::vector<uint8_t> somePayload() {
   std::vector<uint8_t> v;
-  for (int i = 0; i < 40; ++i) v.push_back(static_cast<uint8_t>(i * 7));
+  for (int i = 0; i < 40; ++i)
+    v.push_back(static_cast<uint8_t>(i * 7));
   return v;
 }
 
-}  // namespace
+} // namespace
 
 TEST(MQTTGdprStrip, FloodPathLeavesRawAndLenButNotTheHash) {
   mesh::Packet p = makePacket(PAYLOAD_TYPE_GRP_TXT, ROUTE_TYPE_FLOOD, 3, somePayload());
@@ -138,7 +138,7 @@ TEST(MQTTGdprStrip, WithoutRawThePacketIsStillStripped) {
 TEST(MQTTGdprStrip, RawThatDoesNotMatchItsPacketIsRewrittenFromTheStrippedCopy) {
   mesh::Packet p = makePacket(PAYLOAD_TYPE_GRP_TXT, ROUTE_TYPE_FLOOD, 3, somePayload());
   Wire w = wireOf(p);
-  w.raw[1] = 63;  // claims 63 hops, far more than the bytes present
+  w.raw[1] = 63; // claims 63 hops, far more than the bytes present
   w.len = 20;
   MQTTGdpr::stripPath(&p, w.raw, &w.len);
   EXPECT_EQ(0, p.path_len);
@@ -156,9 +156,9 @@ TEST(MQTTGdprStrip, SignalStripOmitsSnrRssiAndScore) {
   mesh::Packet p = makePacket(PAYLOAD_TYPE_GRP_TXT, ROUTE_TYPE_FLOOD, 1, somePayload());
   const Wire w = wireOf(p);
   JsonDocument kept = packetJson(p, w, -7.5f, -101.0f, 0.5f);
-  EXPECT_TRUE(kept["SNR"].is<const char*>());
-  EXPECT_TRUE(kept["RSSI"].is<const char*>());
-  EXPECT_TRUE(kept["score"].is<const char*>());
+  EXPECT_TRUE(kept["SNR"].is<const char *>());
+  EXPECT_TRUE(kept["RSSI"].is<const char *>());
+  EXPECT_TRUE(kept["score"].is<const char *>());
 
   // What MQTTBridge::applyGdprStrip leaves in the queued copy, and the score
   // publishPacket() then computes from a NaN SNR.
@@ -172,7 +172,8 @@ TEST(MQTTGdprStrip, SignalStripOmitsSnrRssiAndScore) {
 
 TEST(MQTTGdprStrip, HashedOriginIsTheKeyPrefix) {
   uint8_t key[PUB_KEY_SIZE];
-  for (int i = 0; i < PUB_KEY_SIZE; ++i) key[i] = static_cast<uint8_t>(0xF4 - i);
+  for (int i = 0; i < PUB_KEY_SIZE; ++i)
+    key[i] = static_cast<uint8_t>(0xF4 - i);
   char origin[32];
   MQTTGdpr::hashedOrigin(key, origin, sizeof(origin));
   EXPECT_STREQ("F4F3F2F1F0EF", origin);
@@ -188,7 +189,7 @@ TEST(MQTTGdprStrip, HashedOriginIsTheKeyPrefix) {
   EXPECT_STREQ("", origin);
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

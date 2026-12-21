@@ -83,7 +83,7 @@ int MQTTPayloadBuilder::buildStatusMessage(
     gdpr["gdpr"] = MQTTGdpr::groupStateName(MQTTGdpr::groupState(gdpr_flags, MQTTGdpr::kStandardMask));
     gdpr["extra"] = MQTTGdpr::groupStateName(MQTTGdpr::groupState(gdpr_flags, MQTTGdpr::kExtraMask));
     size_t count = 0;
-    const MQTTGdpr::Switch* switches = MQTTGdpr::switches(&count);
+    const MQTTGdpr::Switch *switches = MQTTGdpr::switches(&count);
     for (size_t i = 0; i < count; ++i) {
       gdpr[switches[i].name] = MQTTGdpr::switchIsOn(switches[i], gdpr_flags) ? "on" : "off";
     }

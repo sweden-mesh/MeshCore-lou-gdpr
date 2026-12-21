@@ -1,19 +1,18 @@
-#include <gtest/gtest.h>
-
-#include <vector>
+#include "helpers/MQTTGdprFilter.h"
 
 #include <Packet.h>
 #include <Utils.h>
-#include "helpers/MQTTGdprFilter.h"
+#include <gtest/gtest.h>
+#include <vector>
 
 using MQTTGdpr::ChannelClass;
 
 namespace {
 
-std::vector<uint8_t> fromHex(const char* hex) {
+std::vector<uint8_t> fromHex(const char *hex) {
   std::vector<uint8_t> out;
-  for (const char* p = hex; p[0] && p[1]; p += 2) {
-    char byte[3] = {p[0], p[1], 0};
+  for (const char *p = hex; p[0] && p[1]; p += 2) {
+    char byte[3] = { p[0], p[1], 0 };
     out.push_back(static_cast<uint8_t>(strtoul(byte, nullptr, 16)));
   }
   return out;
@@ -21,26 +20,27 @@ std::vector<uint8_t> fromHex(const char* hex) {
 
 // [channel hash][MAC][16 bytes of ciphertext 00..0f]. The MACs were computed
 // independently: HMAC-SHA256(key || 16 zero bytes, ciphertext)[0:2], in Python.
-const char* kCiphertext = "000102030405060708090a0b0c0d0e0f";
-std::vector<uint8_t> channelPayload(const char* hash_and_mac) {
+const char *kCiphertext = "000102030405060708090a0b0c0d0e0f";
+std::vector<uint8_t> channelPayload(const char *hash_and_mac) {
   std::vector<uint8_t> out = fromHex(hash_and_mac);
   std::vector<uint8_t> ct = fromHex(kCiphertext);
   out.insert(out.end(), ct.begin(), ct.end());
   return out;
 }
-const char* kPublicMsg = "11470c";      // Public, MAC 470c
-const char* kWardrivingMsg = "811964";  // #wardriving, MAC 1964
-const char* kGdprTestMsg = "e87b72";    // #gdprtest, MAC 7b72
+const char *kPublicMsg = "11470c";     // Public, MAC 470c
+const char *kWardrivingMsg = "811964"; // #wardriving, MAC 1964
+const char *kGdprTestMsg = "e87b72";   // #gdprtest, MAC 7b72
 
-MQTTGdpr::ChannelKeys listOf(std::vector<const char*> names) {
+MQTTGdpr::ChannelKeys listOf(std::vector<const char *> names) {
   char table[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize] = {};
-  for (size_t i = 0; i < names.size(); ++i) strcpy(table[i], names[i]);
+  for (size_t i = 0; i < names.size(); ++i)
+    strcpy(table[i], names[i]);
   MQTTGdpr::ChannelKeys keys = {};
   MQTTGdpr::refreshChannelKeys(table, &keys);
   return keys;
 }
 
-mesh::Packet packetOf(uint8_t payload_type, const std::vector<uint8_t>& payload) {
+mesh::Packet packetOf(uint8_t payload_type, const std::vector<uint8_t> &payload) {
   mesh::Packet p;
   p.header = static_cast<uint8_t>((payload_type << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD);
   p.path_len = 0;
@@ -57,7 +57,7 @@ std::vector<uint8_t> advertPayload(uint8_t key_byte, uint8_t app_flags) {
   return out;
 }
 
-}  // namespace
+} // namespace
 
 TEST(MQTTGdprChannel, HashtagKeysAreSha256OfTheName) {
   const MQTTGdpr::ChannelKey test_jkg = MQTTGdpr::hashtagKey("#test-jkg");
@@ -98,7 +98,7 @@ TEST(MQTTGdprChannel, MatchesOnHashAndMac) {
 
 TEST(MQTTGdprChannel, ClassifiesPublicWardrivingListedAndPrivate) {
   const MQTTGdpr::ChannelKeys none = listOf({});
-  const MQTTGdpr::ChannelKeys listed = listOf({"#other", "#gdprtest"});
+  const MQTTGdpr::ChannelKeys listed = listOf({ "#other", "#gdprtest" });
   const std::vector<uint8_t> pub = channelPayload(kPublicMsg);
   const std::vector<uint8_t> wd = channelPayload(kWardrivingMsg);
   const std::vector<uint8_t> tag = channelPayload(kGdprTestMsg);
@@ -111,7 +111,7 @@ TEST(MQTTGdprChannel, ClassifiesPublicWardrivingListedAndPrivate) {
   EXPECT_EQ(ChannelClass::Private, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), nullptr));
 
   // Listing #wardriving does not move it out from under its own switch.
-  const MQTTGdpr::ChannelKeys with_wd = listOf({"#wardriving"});
+  const MQTTGdpr::ChannelKeys with_wd = listOf({ "#wardriving" });
   EXPECT_EQ(ChannelClass::Wardriving, MQTTGdpr::classifyChannel(wd.data(), (int)wd.size(), &with_wd));
 }
 
@@ -122,7 +122,7 @@ TEST(MQTTGdprChannel, KeysAreDerivedOnlyWhenTheListChanges) {
   EXPECT_EQ(0, keys.count);
 
   strcpy(names[0], "#test-jkg");
-  strcpy(names[3], "#gdprtest");  // gaps are skipped
+  strcpy(names[3], "#gdprtest"); // gaps are skipped
   EXPECT_TRUE(MQTTGdpr::refreshChannelKeys(names, &keys));
   ASSERT_EQ(2, keys.count);
   EXPECT_EQ(0x98, keys.keys[0].hash);
@@ -136,7 +136,7 @@ TEST(MQTTGdprChannel, KeysAreDerivedOnlyWhenTheListChanges) {
 }
 
 TEST(MQTTGdprChannel, FactsOfChannelPackets) {
-  const MQTTGdpr::ChannelKeys listed = listOf({"#gdprtest"});
+  const MQTTGdpr::ChannelKeys listed = listOf({ "#gdprtest" });
   const mesh::Packet pub = packetOf(PAYLOAD_TYPE_GRP_TXT, channelPayload(kPublicMsg));
   const mesh::Packet tag = packetOf(PAYLOAD_TYPE_GRP_DATA, channelPayload(kGdprTestMsg));
 
@@ -181,13 +181,13 @@ TEST(MQTTGdprChannel, FactsOfAdverts) {
   // An advert cut off before its app data has no kind or position to go on.
   std::vector<uint8_t> short_payload(PUB_KEY_SIZE + 4 + SIGNATURE_SIZE, 0x01);
   mesh::Packet cut = packetOf(PAYLOAD_TYPE_ADVERT, short_payload);
-  cut.payload[short_payload.size()] = 0x80 | 0x10 | 1;  // stale byte past the end
+  cut.payload[short_payload.size()] = 0x80 | 0x10 | 1; // stale byte past the end
   f = MQTTGdpr::factsFor(cut, MQTTGdpr::kPositions, own_key, nullptr);
   EXPECT_EQ(0, f.advert_type);
   EXPECT_FALSE(f.advert_has_position);
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

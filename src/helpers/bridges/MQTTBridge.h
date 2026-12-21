@@ -666,9 +666,9 @@ private:
 #endif
   // gdpr.*: false drops the packet; otherwise *strip says what to take out of
   // the queued copy (MQTTGdpr::kStrip*). Runs on Core 1 before queueing.
-  bool gdprAllows(const mesh::Packet* packet, uint8_t* strip);
-  void queuePacket(mesh::Packet* packet, bool is_tx, uint8_t gdpr_strip = 0);
-  void applyGdprStrip(QueuedPacket& queued, uint8_t gdpr_strip);
+  bool gdprAllows(const mesh::Packet *packet, uint8_t *strip);
+  void queuePacket(mesh::Packet *packet, bool is_tx, uint8_t gdpr_strip = 0);
+  void applyGdprStrip(QueuedPacket &queued, uint8_t gdpr_strip);
   void dequeuePacket();
   bool isAnySlotConnected();
   void refreshNTP();  // Lightweight periodic NTP refresh (non-blocking)
@@ -906,9 +906,10 @@ public:
    *  reconfiguration. Safe to call before begin(). */
   static int getMaxActiveSlots();
   /** Resolved origin for MQTT JSON: node_name when mqtt_origin is empty, else mqtt_origin (with quote stripping).
-   *  With gdpr.extra.hash_names on and self_pub_key given, the key prefix instead (MQTTGdpr::hashedOrigin). */
-  static void getEffectiveMqttOrigin(const char* node_name, const MQTTPrefs* obs, char* buf, size_t buf_size,
-                                     const uint8_t* self_pub_key = nullptr);
+   *  With gdpr.extra.hash_names on and self_pub_key given, the key prefix instead
+   *  (MQTTGdpr::hashedOrigin). */
+  static void getEffectiveMqttOrigin(const char *node_name, const MQTTPrefs *obs, char *buf, size_t buf_size,
+                                     const uint8_t *self_pub_key = nullptr);
   static const char* effectiveNtpPrimary(const MQTTPrefs* obs);
   /** Sync system clock via NTP. force=true bypasses the 5s post-sync rate limit.
    *  primary_only=true tests just the effective primary server (no fallback walk) so a

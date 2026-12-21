@@ -877,7 +877,8 @@ TEST(MQTTPrefsSerializer, GdprRoundTripsDefaultsOffAndRepairs) {
   ASSERT_TRUE(legacy_reader.apply(&repaired));
   EXPECT_FALSE(repaired);
   EXPECT_EQ(0, old_file.gdpr_flags);
-  for (size_t i = 0; i < MQTTGdpr::kMaxChannels; ++i) EXPECT_STREQ("", old_file.gdpr_channels[i]);
+  for (size_t i = 0; i < MQTTGdpr::kMaxChannels; ++i)
+    EXPECT_STREQ("", old_file.gdpr_channels[i]);
 
   // Bits a newer firmware may define are dropped (that kind is forwarded), and
   // a name that is not a valid hashtag is cleared.

@@ -1,9 +1,9 @@
 #pragma once
 
+#include "MQTTGdprSettings.h"
+
 #include <stddef.h>
 #include <stdint.h>
-
-#include "MQTTGdprSettings.h"
 
 namespace mesh {
 class Packet;
@@ -25,15 +25,15 @@ enum class ChannelClass : uint8_t { None, Public, Wardriving, Hashtag, Private }
 
 struct PacketFacts {
   uint8_t payload_type = 0;
-  ChannelClass channel = ChannelClass::None;  // payload types 5 and 6 only
-  uint8_t advert_type = 0;                    // ADV_TYPE_* of an advert's app data
+  ChannelClass channel = ChannelClass::None; // payload types 5 and 6 only
+  uint8_t advert_type = 0;                   // ADV_TYPE_* of an advert's app data
   bool advert_has_position = false;
-  bool own_advert = false;                    // the advert carries this observer's key
+  bool own_advert = false; // the advert carries this observer's key
 };
 
-static const uint8_t kStripPath = 1u << 0;    // path_len 0, path gone from raw and JSON
-static const uint8_t kStripSignal = 1u << 1;  // SNR, RSSI and score omitted
-static const uint8_t kStripOrigin = 1u << 2;  // origin is the key prefix, not the name
+static const uint8_t kStripPath = 1u << 0;   // path_len 0, path gone from raw and JSON
+static const uint8_t kStripSignal = 1u << 1; // SNR, RSSI and score omitted
+static const uint8_t kStripOrigin = 1u << 2; // origin is the key prefix, not the name
 
 struct Decision {
   bool keep;
@@ -59,49 +59,53 @@ static const uint8_t kAdvertSensor = 4;
 
 inline bool channelWithheld(ChannelClass channel, uint16_t flags) {
   switch (channel) {
-    case ChannelClass::Public: return (flags & kPublic) != 0;
-    case ChannelClass::Wardriving: return (flags & kWardriving) != 0;
-    case ChannelClass::Hashtag: return (flags & kHashChannels) != 0;
-    default: return (flags & kPrivateChannels) != 0;  // matched by no known key
+  case ChannelClass::Public:
+    return (flags & kPublic) != 0;
+  case ChannelClass::Wardriving:
+    return (flags & kWardriving) != 0;
+  case ChannelClass::Hashtag:
+    return (flags & kHashChannels) != 0;
+  default:
+    return (flags & kPrivateChannels) != 0; // matched by no known key
   }
 }
 
-inline bool payloadWithheld(const PacketFacts& facts, uint16_t flags) {
+inline bool payloadWithheld(const PacketFacts &facts, uint16_t flags) {
   switch (facts.payload_type) {
-    case kTypeGrpTxt:
-    case kTypeGrpData:
-      return channelWithheld(facts.channel, flags);
-    case kTypeAdvert:
-      // The observer's own advert always goes out: an observer that hides its
-      // own position should not advertise one.
-      if (facts.own_advert) return false;
-      if (facts.advert_type == kAdvertChat && (flags & kCompanionAdverts) != 0) return true;
-      return facts.advert_has_position && (flags & kPositions) != 0 &&
-             (facts.advert_type == kAdvertChat || facts.advert_type == kAdvertSensor);
-    case kTypeTxtMsg:
-    case kTypeAnonReq:
-    case kTypeAck:
-      return (flags & kDirect) != 0;
-    case kTypeReq:
-    case kTypeResponse:
-      // Telemetry travels encrypted inside these and cannot be told apart.
-      return (flags & kTelemetry) != 0;
-    case kTypePath:
-      return false;
-    case kTypeTrace:
-      // A trace's path is one SNR per hop and its payload is the route, and
-      // path_len is part of its hash: it cannot be stripped, only dropped.
-      return (flags & (kTrace | kPath | kSignal)) != 0;
-    case kTypeControl:
-      return (flags & kDiscovery) != 0;
-    default:
-      // MULTIPART, RAW_CUSTOM and the reserved 12-14: no documented layout.
-      return (flags & kUnknown) != 0;
+  case kTypeGrpTxt:
+  case kTypeGrpData:
+    return channelWithheld(facts.channel, flags);
+  case kTypeAdvert:
+    // The observer's own advert always goes out: an observer that hides its
+    // own position should not advertise one.
+    if (facts.own_advert) return false;
+    if (facts.advert_type == kAdvertChat && (flags & kCompanionAdverts) != 0) return true;
+    return facts.advert_has_position && (flags & kPositions) != 0 &&
+           (facts.advert_type == kAdvertChat || facts.advert_type == kAdvertSensor);
+  case kTypeTxtMsg:
+  case kTypeAnonReq:
+  case kTypeAck:
+    return (flags & kDirect) != 0;
+  case kTypeReq:
+  case kTypeResponse:
+    // Telemetry travels encrypted inside these and cannot be told apart.
+    return (flags & kTelemetry) != 0;
+  case kTypePath:
+    return false;
+  case kTypeTrace:
+    // A trace's path is one SNR per hop and its payload is the route, and
+    // path_len is part of its hash: it cannot be stripped, only dropped.
+    return (flags & (kTrace | kPath | kSignal)) != 0;
+  case kTypeControl:
+    return (flags & kDiscovery) != 0;
+  default:
+    // MULTIPART, RAW_CUSTOM and the reserved 12-14: no documented layout.
+    return (flags & kUnknown) != 0;
   }
 }
 
-inline Decision decide(const PacketFacts& facts, uint16_t flags) {
-  Decision d = {true, 0};
+inline Decision decide(const PacketFacts &facts, uint16_t flags) {
+  Decision d = { true, 0 };
   if (flags == 0) return d;
   if (payloadWithheld(facts, flags)) {
     d.keep = false;
@@ -134,25 +138,25 @@ struct ChannelKeys {
 
 // sha256("#name")[0:16] and its channel hash, as the companion app derives a
 // hashtag channel.
-ChannelKey hashtagKey(const char* name);
+ChannelKey hashtagKey(const char *name);
 
 // Re-derive `keys` if `names` differs from what they were derived from.
 // Returns true when it re-derived.
-bool refreshChannelKeys(const char names[kMaxChannels][kChannelNameSize], ChannelKeys* keys);
+bool refreshChannelKeys(const char names[kMaxChannels][kChannelNameSize], ChannelKeys *keys);
 
 // The built-in keys: Public and #wardriving.
-const ChannelKey& publicKey();
-const ChannelKey& wardrivingKey();
+const ChannelKey &publicKey();
+const ChannelKey &wardrivingKey();
 
 // True when a GRP_TXT/GRP_DATA payload ([channel hash][MAC][ciphertext])
 // carries this key's hash and its MAC verifies, as Mesh::onRecvPacket checks it.
-bool channelMatches(const ChannelKey& key, const uint8_t* payload, int payload_len);
+bool channelMatches(const ChannelKey &key, const uint8_t *payload, int payload_len);
 
-ChannelClass classifyChannel(const uint8_t* payload, int payload_len, const ChannelKeys* listed);
+ChannelClass classifyChannel(const uint8_t *payload, int payload_len, const ChannelKeys *listed);
 
 // Facts of `packet` for `flags`. `own_pub_key` (32 bytes) may be null.
-PacketFacts factsFor(const mesh::Packet& packet, uint16_t flags, const uint8_t* own_pub_key,
-                     const ChannelKeys* listed);
+PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *own_pub_key,
+                     const ChannelKeys *listed);
 
 // kStripPath, applied to a queued copy: path_len 0 in the packet, and `raw`
 // (at least MAX_TRANS_UNIT bytes) rewritten as the stripped packet's wire bytes,
@@ -161,11 +165,11 @@ PacketFacts factsFor(const mesh::Packet& packet, uint16_t flags, const uint8_t* 
 // when the captured bytes are not what the packet's path_len announces. The
 // packet hash does not cover the path (except a TRACE's, which decide() drops
 // instead), so it is unchanged. `raw` may be null.
-void stripPath(mesh::Packet* packet, uint8_t* raw, uint8_t* raw_len);
+void stripPath(mesh::Packet *packet, uint8_t *raw, uint8_t *raw_len);
 
 // kStripOrigin: `origin` becomes the first 6 bytes of the node key as 12
 // uppercase hex characters, the same digits that start `origin_id`.
 static const size_t kHashedOriginLen = 12;
-void hashedOrigin(const uint8_t* pub_key, char* out, size_t out_size);
+void hashedOrigin(const uint8_t *pub_key, char *out, size_t out_size);
 
-}  // namespace MQTTGdpr
+} // namespace MQTTGdpr

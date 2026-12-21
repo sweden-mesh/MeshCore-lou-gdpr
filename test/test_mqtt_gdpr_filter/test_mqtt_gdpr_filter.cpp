@@ -1,9 +1,8 @@
-#include <gtest/gtest.h>
+#include "helpers/MQTTGdprFilter.h"
 
+#include <gtest/gtest.h>
 #include <string>
 #include <vector>
-
-#include "helpers/MQTTGdprFilter.h"
 
 using MQTTGdpr::ChannelClass;
 using MQTTGdpr::PacketFacts;
@@ -30,60 +29,63 @@ PacketFacts advert(uint8_t adv_type, bool position, bool own = false) {
   return f;
 }
 
-bool kept(const PacketFacts& f, uint16_t flags) { return MQTTGdpr::decide(f, flags).keep; }
+bool kept(const PacketFacts &f, uint16_t flags) {
+  return MQTTGdpr::decide(f, flags).keep;
+}
 
 const uint8_t kRepeater = 2;
 const uint8_t kRoom = 3;
 
 // One of every kind the switches tell apart.
 struct Case {
-  const char* label;
+  const char *label;
   PacketFacts facts;
 };
 
 std::vector<Case> everyKind() {
   return {
-    {"req", type(0)},
-    {"response", type(1)},
-    {"txt_msg", type(2)},
-    {"ack", type(3)},
-    {"chat advert", advert(MQTTGdpr::kAdvertChat, false)},
-    {"chat advert + position", advert(MQTTGdpr::kAdvertChat, true)},
-    {"sensor advert + position", advert(MQTTGdpr::kAdvertSensor, true)},
-    {"repeater advert + position", advert(kRepeater, true)},
-    {"room advert + position", advert(kRoom, true)},
-    {"own chat advert + position", advert(MQTTGdpr::kAdvertChat, true, true)},
-    {"public grp_txt", channel(ChannelClass::Public)},
-    {"public grp_data", channel(ChannelClass::Public, MQTTGdpr::kTypeGrpData)},
-    {"wardriving grp_txt", channel(ChannelClass::Wardriving)},
-    {"hashtag grp_txt", channel(ChannelClass::Hashtag)},
-    {"private grp_txt", channel(ChannelClass::Private)},
-    {"private grp_data", channel(ChannelClass::Private, MQTTGdpr::kTypeGrpData)},
-    {"anon_req", type(7)},
-    {"path", type(8)},
-    {"trace", type(9)},
-    {"multipart", type(10)},
-    {"control", type(11)},
-    {"reserved 12", type(12)},
-    {"reserved 13", type(13)},
-    {"reserved 14", type(14)},
-    {"raw_custom", type(15)},
+    { "req", type(0) },
+    { "response", type(1) },
+    { "txt_msg", type(2) },
+    { "ack", type(3) },
+    { "chat advert", advert(MQTTGdpr::kAdvertChat, false) },
+    { "chat advert + position", advert(MQTTGdpr::kAdvertChat, true) },
+    { "sensor advert + position", advert(MQTTGdpr::kAdvertSensor, true) },
+    { "repeater advert + position", advert(kRepeater, true) },
+    { "room advert + position", advert(kRoom, true) },
+    { "own chat advert + position", advert(MQTTGdpr::kAdvertChat, true, true) },
+    { "public grp_txt", channel(ChannelClass::Public) },
+    { "public grp_data", channel(ChannelClass::Public, MQTTGdpr::kTypeGrpData) },
+    { "wardriving grp_txt", channel(ChannelClass::Wardriving) },
+    { "hashtag grp_txt", channel(ChannelClass::Hashtag) },
+    { "private grp_txt", channel(ChannelClass::Private) },
+    { "private grp_data", channel(ChannelClass::Private, MQTTGdpr::kTypeGrpData) },
+    { "anon_req", type(7) },
+    { "path", type(8) },
+    { "trace", type(9) },
+    { "multipart", type(10) },
+    { "control", type(11) },
+    { "reserved 12", type(12) },
+    { "reserved 13", type(13) },
+    { "reserved 14", type(14) },
+    { "raw_custom", type(15) },
   };
 }
 
 // Exactly the labels in `dropped` go, everything else is kept.
 void expectDrops(uint16_t flags, std::vector<std::string> dropped) {
-  for (const Case& c : everyKind()) {
+  for (const Case &c : everyKind()) {
     bool should_drop = false;
-    for (const std::string& d : dropped) should_drop = should_drop || d == c.label;
+    for (const std::string &d : dropped)
+      should_drop = should_drop || d == c.label;
     EXPECT_EQ(!should_drop, kept(c.facts, flags)) << c.label << " flags=0x" << std::hex << flags;
   }
 }
 
-}  // namespace
+} // namespace
 
 TEST(MQTTGdprFilter, DefaultKeepsEverythingAndStripsNothing) {
-  for (const Case& c : everyKind()) {
+  for (const Case &c : everyKind()) {
     const MQTTGdpr::Decision d = MQTTGdpr::decide(c.facts, 0);
     EXPECT_TRUE(d.keep) << c.label;
     EXPECT_EQ(0, d.strip) << c.label;
@@ -91,26 +93,25 @@ TEST(MQTTGdprFilter, DefaultKeepsEverythingAndStripsNothing) {
 }
 
 TEST(MQTTGdprFilter, EachStandardSwitchDropsOnlyItsKinds) {
-  expectDrops(MQTTGdpr::kPublic, {"public grp_txt", "public grp_data"});
-  expectDrops(MQTTGdpr::kHashChannels, {"hashtag grp_txt"});
-  expectDrops(MQTTGdpr::kPrivateChannels, {"private grp_txt", "private grp_data"});
-  expectDrops(MQTTGdpr::kPositions, {"chat advert + position", "sensor advert + position"});
-  expectDrops(MQTTGdpr::kDirect, {"txt_msg", "anon_req", "ack"});
-  expectDrops(MQTTGdpr::kUnknown,
-              {"multipart", "raw_custom", "reserved 12", "reserved 13", "reserved 14"});
+  expectDrops(MQTTGdpr::kPublic, { "public grp_txt", "public grp_data" });
+  expectDrops(MQTTGdpr::kHashChannels, { "hashtag grp_txt" });
+  expectDrops(MQTTGdpr::kPrivateChannels, { "private grp_txt", "private grp_data" });
+  expectDrops(MQTTGdpr::kPositions, { "chat advert + position", "sensor advert + position" });
+  expectDrops(MQTTGdpr::kDirect, { "txt_msg", "anon_req", "ack" });
+  expectDrops(MQTTGdpr::kUnknown, { "multipart", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
   expectDrops(MQTTGdpr::kBrokerEmail, {});
 }
 
 TEST(MQTTGdprFilter, EachExtraSwitchDropsOnlyItsKinds) {
-  expectDrops(MQTTGdpr::kWardriving, {"wardriving grp_txt"});
-  expectDrops(MQTTGdpr::kCompanionAdverts, {"chat advert", "chat advert + position"});
-  expectDrops(MQTTGdpr::kTelemetry, {"req", "response"});
-  expectDrops(MQTTGdpr::kTrace, {"trace"});
-  expectDrops(MQTTGdpr::kDiscovery, {"control"});
+  expectDrops(MQTTGdpr::kWardriving, { "wardriving grp_txt" });
+  expectDrops(MQTTGdpr::kCompanionAdverts, { "chat advert", "chat advert + position" });
+  expectDrops(MQTTGdpr::kTelemetry, { "req", "response" });
+  expectDrops(MQTTGdpr::kTrace, { "trace" });
+  expectDrops(MQTTGdpr::kDiscovery, { "control" });
   // A trace cannot lose its path or SNRs without changing its hash, so the
   // strip switches drop it instead.
-  expectDrops(MQTTGdpr::kPath, {"trace"});
-  expectDrops(MQTTGdpr::kSignal, {"trace"});
+  expectDrops(MQTTGdpr::kPath, { "trace" });
+  expectDrops(MQTTGdpr::kSignal, { "trace" });
   expectDrops(MQTTGdpr::kHashNames, {});
 }
 
@@ -126,13 +127,13 @@ TEST(MQTTGdprFilter, StripFlagsFollowTheirSwitches) {
 
 TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
   const uint16_t enabled = MQTTGdpr::kStandardMask;
-  expectDrops(enabled, {"public grp_txt", "public grp_data", "hashtag grp_txt",
-                        "private grp_txt", "private grp_data", "chat advert + position",
-                        "sensor advert + position", "txt_msg", "anon_req", "ack",
-                        "multipart", "raw_custom", "reserved 12", "reserved 13", "reserved 14"});
+  expectDrops(enabled,
+              { "public grp_txt", "public grp_data", "hashtag grp_txt", "private grp_txt", "private grp_data",
+                "chat advert + position", "sensor advert + position", "txt_msg", "anon_req", "ack",
+                "multipart", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
 
   // Back on on its own; the rest of the group stays off.
-  const MQTTGdpr::Switch* pub = MQTTGdpr::findSwitch("forward_public", 14);
+  const MQTTGdpr::Switch *pub = MQTTGdpr::findSwitch("forward_public", 14);
   ASSERT_NE(nullptr, pub);
   const uint16_t public_back = MQTTGdpr::setSwitch(enabled, *pub, true);
   EXPECT_TRUE(kept(channel(ChannelClass::Public), public_back));
@@ -145,15 +146,30 @@ TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
 
 TEST(MQTTGdprFilter, ExtraGroupIsIndependentOfTheMainSwitch) {
   const uint16_t extra = MQTTGdpr::kExtraMask;
-  expectDrops(extra, {"wardriving grp_txt", "chat advert", "chat advert + position", "req",
-                      "response", "trace", "control"});
+  expectDrops(extra, { "wardriving grp_txt", "chat advert", "chat advert + position", "req", "response",
+                       "trace", "control" });
   // Both groups: the union.
-  expectDrops(MQTTGdpr::kAllMask,
-              {"public grp_txt", "public grp_data", "hashtag grp_txt", "private grp_txt",
-               "private grp_data", "wardriving grp_txt", "chat advert", "chat advert + position",
-               "sensor advert + position", "txt_msg", "anon_req", "ack", "req", "response",
-               "trace", "control", "multipart", "raw_custom", "reserved 12", "reserved 13",
-               "reserved 14"});
+  expectDrops(MQTTGdpr::kAllMask, { "public grp_txt",
+                                    "public grp_data",
+                                    "hashtag grp_txt",
+                                    "private grp_txt",
+                                    "private grp_data",
+                                    "wardriving grp_txt",
+                                    "chat advert",
+                                    "chat advert + position",
+                                    "sensor advert + position",
+                                    "txt_msg",
+                                    "anon_req",
+                                    "ack",
+                                    "req",
+                                    "response",
+                                    "trace",
+                                    "control",
+                                    "multipart",
+                                    "raw_custom",
+                                    "reserved 12",
+                                    "reserved 13",
+                                    "reserved 14" });
 }
 
 TEST(MQTTGdprFilter, OwnAdvertIsAlwaysKept) {
@@ -176,7 +192,7 @@ TEST(MQTTGdprFilter, AChannelPacketNoKeyWasTriedForCountsAsPrivate) {
   EXPECT_TRUE(kept(channel(ChannelClass::None), MQTTGdpr::kPublic));
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
