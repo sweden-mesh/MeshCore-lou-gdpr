@@ -1950,7 +1950,7 @@ void MyMesh::resetNeighborDiscoverJsonBudget() {
   }
   MQTTBridge::getEffectiveMqttOrigin(
     _prefs.node_name, _cli.getObserverPrefs(),
-    neighbor_discover_origin, sizeof(neighbor_discover_origin));
+    neighbor_discover_origin, sizeof(neighbor_discover_origin), self_id.pub_key);
 
   char self_pubkey_hex[65];
   mesh::Utils::toHex(self_pubkey_hex, self_id.pub_key, PUB_KEY_SIZE);

@@ -12,7 +12,7 @@ separately; see "Local testing without hardware" in `MQTT_IMPLEMENTATION.md`.
 ```sh
 pio test -e native                      # all suites
 pio test -e native -f test_webconfig_keys   # a single suite
-pio test -e native_mqtt_gdpr            # gdpr channel matching, real HMAC-SHA256
+pio test -e native_mqtt_gdpr            # gdpr channel matching and strips, real HMAC-SHA256
 ```
 
 A green `[PASSED]` per suite means GoogleTest returned 0 (all assertions
@@ -41,6 +41,7 @@ does not reflect the GoogleTest count — run the built binary directly
 | `test_mqtt_gdpr_settings` | `src/helpers/MQTTGdprSettings.h` | `gdpr.*` switch table (one bit each, standard/extra groups); `gdpr`/`gdpr.extra` enable/disable as defaults and the on/partial/off state; hash_names inverse sense; on/off and enable/disable parsing; `gdpr.channels` list parsing (optional `#`, at most 8 names of 23 characters, duplicates, invalid entries leave the old list) and formatting |
 | `test_mqtt_gdpr_filter` | `src/helpers/MQTTGdprFilter.h` | `MQTTGdpr::decide()`: every kind kept and nothing stripped by default; each standard and extra switch drops exactly its kinds; strip flags; main switch then one kind back on; extra independent of main; own advert always kept; traces dropped under the path/signal strips; reserved and undocumented types |
 | `test_mqtt_gdpr_channel` (env `native_mqtt_gdpr`) | `src/helpers/MQTTGdprFilter.cpp` with the real rweather Crypto | hashtag key derivation and the built-in Public/#wardriving keys; channel hash + MAC match against independently computed vectors; Public/#wardriving/listed/private classification; key re-derivation only when `gdpr.channels` changes; advert kind, position and own-key facts |
+| `test_mqtt_gdpr_strip` (env `native_mqtt_gdpr`) | `src/helpers/MQTTGdprFilter.cpp`, `src/helpers/MQTTPayloadBuilder.cpp` | path strip on flood and transport-direct packets with 1- and 2-byte hashes: raw equals the re-serialized copy, `len` shrinks, JSON `path` gone, `hash` unchanged; raw that cannot hold its path is refused; signal strip leaves no SNR/RSSI/score; hashed `origin` is the 12-digit key prefix |
 | `test_mqtt_prefs_codec` | `src/helpers/MQTTPrefsStorage.h`, `src/helpers/MQTTPrefsCodec.h` | binary pre-slot/3-slot/6-slot migration fixtures; v1 header integrity; downgrade preservation; shortest-payload write policy (default filters stay downgrade-readable) |
 | `test_mqtt_prefs_serializer` | `src/helpers/MQTTPrefsSerializer.h`, `src/helpers/ConfigSerializer.*` | semantic nested `/mqtt.json` round trips; numeric slot keys; required/future version handling; strict length/overflow/duplicate rejection; safe semantic repair; scratch-before-live loading |
 | `test_mqtt_prefs_atomic_store` | `src/helpers/MQTTPrefsAtomicStore.h`, `src/helpers/MQTTPrefsRecovery.h` | production JSON begin/write/checksum-finish/schema-verify/commit orchestration; first-migration and rename-boundary recovery; legacy `/node_prefs` handoff; failure cleanup and original-file preservation |

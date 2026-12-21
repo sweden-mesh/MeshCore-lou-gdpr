@@ -152,4 +152,18 @@ ChannelClass classifyChannel(const uint8_t* payload, int payload_len, const Chan
 PacketFacts factsFor(const mesh::Packet& packet, uint16_t flags, const uint8_t* own_pub_key,
                      const ChannelKeys* listed);
 
+// kStripPath, applied to a queued copy: path_len 0 in the packet, and the path
+// cut out of its wire bytes `raw` (header, transport codes, path_len, path,
+// payload) with `raw_len` shortened to match. The packet hash does not cover
+// the path (except a TRACE's, which decide() drops instead), so it is unchanged.
+// `raw` may be null. Returns false, with *raw_len 0, if `raw` does not hold the
+// path its path_len announces; the caller then publishes the stripped packet
+// re-serialized rather than bytes that still carry a path.
+bool stripPath(mesh::Packet* packet, uint8_t* raw, uint8_t* raw_len);
+
+// kStripOrigin: `origin` becomes the first 6 bytes of the node key as 12
+// uppercase hex characters, the same digits that start `origin_id`.
+static const size_t kHashedOriginLen = 12;
+void hashedOrigin(const uint8_t* pub_key, char* out, size_t out_size);
+
 }  // namespace MQTTGdpr

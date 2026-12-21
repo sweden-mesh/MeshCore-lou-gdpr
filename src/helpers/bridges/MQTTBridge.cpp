@@ -42,8 +42,14 @@
 #endif
 
 // Effective MQTT origin: empty mqtt_origin follows node_name; otherwise mqtt_origin override (quotes stripped).
-static void applyEffectiveOrigin(const char* node_name, const MQTTPrefs* obs, char* dest, size_t dest_size) {
+// gdpr.extra.hash_names replaces either with the key prefix, on every topic.
+static void applyEffectiveOrigin(const char* node_name, const MQTTPrefs* obs, char* dest, size_t dest_size,
+                                 const uint8_t* self_pub_key = nullptr) {
   if (!node_name || !obs || !dest || dest_size == 0) return;
+  if (self_pub_key && (obs->gdpr_flags & MQTTGdpr::kHashNames)) {
+    MQTTGdpr::hashedOrigin(self_pub_key, dest, dest_size);
+    return;
+  }
   if (obs->mqtt_origin[0] == '\0') {
     strncpy(dest, node_name, dest_size - 1);
   } else {
@@ -100,16 +106,18 @@ const char* MQTTBridge::effectiveNtpPrimary(const MQTTPrefs* obs) {
 
 void MQTTBridge::refreshOriginFromPrefs() {
   if (!_host) return;
-  applyEffectiveOrigin(_host->getObserverNodeName(), _obs, _origin, sizeof(_origin));
+  applyEffectiveOrigin(_host->getObserverNodeName(), _obs, _origin, sizeof(_origin),
+                       _identity ? _identity->pub_key : nullptr);
 }
 
-void MQTTBridge::getEffectiveMqttOrigin(const char* node_name, const MQTTPrefs* obs, char* buf, size_t buf_size) {
+void MQTTBridge::getEffectiveMqttOrigin(const char* node_name, const MQTTPrefs* obs, char* buf, size_t buf_size,
+                                        const uint8_t* self_pub_key) {
   if (!buf || buf_size == 0) return;
   if (!node_name || !obs) {
     buf[0] = '\0';
     return;
   }
-  applyEffectiveOrigin(node_name, obs, buf, buf_size);
+  applyEffectiveOrigin(node_name, obs, buf, buf_size, self_pub_key);
 }
 
 static bool isNetworkConfigValid(const MQTTPrefs* obs) {
@@ -4280,8 +4288,11 @@ void MQTTBridge::onPacketReceived(mesh::Packet *packet) {
     }
   }
 
+  uint8_t gdpr_strip = 0;
+  if (!gdprAllows(packet, &gdpr_strip)) return;
+
   // Queue packet for transmission
-  queuePacket(packet, false);
+  queuePacket(packet, false, gdpr_strip);
 }
 
 void MQTTBridge::sendPacket(mesh::Packet *packet) {
@@ -4303,8 +4314,44 @@ void MQTTBridge::sendPacket(mesh::Packet *packet) {
     return;
   }
 
+  uint8_t gdpr_strip = 0;
+  if (!gdprAllows(packet, &gdpr_strip)) return;
+
   // Queue packet for transmission
-  queuePacket(packet, true);
+  queuePacket(packet, true, gdpr_strip);
+}
+
+// One decision per packet, before the queue copy, so a withheld kind never
+// reaches either core's queue, the packets topic or the raw topic. Stock
+// behaviour (no gdpr switch set) costs one load and a compare.
+bool MQTTBridge::gdprAllows(const mesh::Packet* packet, uint8_t* strip) {
+  *strip = 0;
+  const uint16_t flags = _obs->gdpr_flags;  // load once: a live CLI change must not split this packet
+  if (flags == 0) return true;
+  if ((flags & MQTTGdpr::kChannelFlags) != 0) {
+    MQTTGdpr::refreshChannelKeys(_obs->gdpr_channels, &_gdpr_channel_keys);
+  }
+  const MQTTGdpr::Decision decision = MQTTGdpr::decide(
+      MQTTGdpr::factsFor(*packet, flags, _identity ? _identity->pub_key : nullptr, &_gdpr_channel_keys),
+      flags);
+  *strip = decision.strip;
+  return decision.keep;
+}
+
+// Path and signal come out of the queued copy, never the Dispatcher's packet,
+// so forwarding on the mesh is untouched. Both publish paths read this copy:
+// packets from its raw bytes, raw from Packet::writeTo().
+void MQTTBridge::applyGdprStrip(QueuedPacket& queued, uint8_t gdpr_strip) {
+  if (gdpr_strip & MQTTGdpr::kStripPath) {
+    if (!MQTTGdpr::stripPath(&queued.packet_copy, queued.has_raw_data ? queued.raw_data : nullptr,
+                             &queued.raw_len)) {
+      queued.has_raw_data = false;  // publish the stripped copy re-serialized instead
+    }
+  }
+  if (gdpr_strip & MQTTGdpr::kStripSignal) {
+    queued.snr = NAN;
+    queued.rssi = static_cast<float>(MQTT_RSSI_UNKNOWN);
+  }
 }
 
 void MQTTBridge::processPacketQueue() {
@@ -4852,14 +4899,14 @@ bool MQTTBridge::publishPacket(mesh::Packet* packet, bool is_tx,
   // Build packet message using raw radio data if provided
   int len;
   if (raw_data && raw_len > 0) {
-    float score = (_radio && !is_tx) ? _radio->packetScore(snr, raw_len) : NAN;
+    float score = (_radio && !is_tx && !isnan(snr)) ? _radio->packetScore(snr, raw_len) : NAN;
     len = MQTTMessageBuilder::buildPacketJSONFromRaw(
       _json_scratch_doc,
       raw_data, raw_len, packet, is_tx, _origin, origin_id,
       snr, rssi, score, _timezone, active_buffer, active_buffer_size
     );
   } else if (!is_tx && _last_raw_data && _last_raw_len > 0 && (millis() - _last_raw_timestamp) < 1000) {
-    float score = _radio ? _radio->packetScore(_last_snr, _last_raw_len) : NAN;
+    float score = (_radio && !isnan(_last_snr)) ? _radio->packetScore(_last_snr, _last_raw_len) : NAN;
     len = MQTTMessageBuilder::buildPacketJSONFromRaw(
       _json_scratch_doc,
       _last_raw_data, _last_raw_len, packet, is_tx, _origin, origin_id,
@@ -4876,7 +4923,7 @@ bool MQTTBridge::publishPacket(mesh::Packet* packet, bool is_tx,
       rlen = packet->writeTo(reconstructed);
     }
     if (rlen > 0) {
-      float score = (_radio && !is_tx) ? _radio->packetScore(snr, rlen) : NAN;
+      float score = (_radio && !is_tx && !isnan(snr)) ? _radio->packetScore(snr, rlen) : NAN;
       len = MQTTMessageBuilder::buildPacketJSONFromRaw(
         _json_scratch_doc,
         reconstructed, rlen, packet, is_tx, _origin, origin_id,
@@ -5034,7 +5081,7 @@ bool MQTTBridge::publishNeighbors() {
 // Queue management
 // ---------------------------------------------------------------------------
 
-void MQTTBridge::queuePacket(mesh::Packet* packet, bool is_tx) {
+void MQTTBridge::queuePacket(mesh::Packet* packet, bool is_tx, uint8_t gdpr_strip) {
   #ifdef ESP_PLATFORM
   // Use FreeRTOS queue for thread-safe operation
   if (_packet_queue_handle == nullptr) {
@@ -5070,6 +5117,8 @@ void MQTTBridge::queuePacket(mesh::Packet* packet, bool is_tx) {
       queued.has_raw_data = true;
     }
   }
+
+  applyGdprStrip(queued, gdpr_strip);
 
   // Try to send to queue (non-blocking)
   if (xQueueSend(_packet_queue_handle, &queued, 0) != pdTRUE) {
@@ -5135,6 +5184,8 @@ void MQTTBridge::queuePacket(mesh::Packet* packet, bool is_tx) {
       queued.has_raw_data = true;
     }
   }
+
+  applyGdprStrip(queued, gdpr_strip);
 
   _queue_tail = (_queue_tail + 1) % MAX_QUEUE_SIZE;
   _queue_count++;
