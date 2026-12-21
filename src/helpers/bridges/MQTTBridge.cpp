@@ -4343,11 +4343,12 @@ bool MQTTBridge::gdprAllows(const mesh::Packet* packet, uint8_t* strip) {
 // so forwarding on the mesh is untouched. Both publish paths read this copy:
 // packets from its raw bytes, raw from Packet::writeTo().
 void MQTTBridge::applyGdprStrip(QueuedPacket& queued, uint8_t gdpr_strip) {
+  static_assert(sizeof(queued.raw_data) >= MAX_TRANS_UNIT, "stripPath re-serializes into raw_data");
   if (gdpr_strip & MQTTGdpr::kStripPath) {
-    if (!MQTTGdpr::stripPath(&queued.packet_copy, queued.has_raw_data ? queued.raw_data : nullptr,
-                             &queued.raw_len)) {
-      queued.has_raw_data = false;  // publish the stripped copy re-serialized instead
-    }
+    // Always the copy's own bytes: with none, an rx publish would borrow the
+    // previous packet's raw (publishPacket's _last_raw_data fallback).
+    MQTTGdpr::stripPath(&queued.packet_copy, queued.raw_data, &queued.raw_len);
+    queued.has_raw_data = true;
   }
   if (gdpr_strip & MQTTGdpr::kStripSignal) {
     queued.snr = NAN;

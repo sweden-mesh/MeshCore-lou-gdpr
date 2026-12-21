@@ -99,28 +99,10 @@ PacketFacts factsFor(const mesh::Packet& packet, uint16_t flags, const uint8_t* 
   return facts;
 }
 
-bool stripPath(mesh::Packet* packet, uint8_t* raw, uint8_t* raw_len) {
-  if (packet == nullptr) return false;
+void stripPath(mesh::Packet* packet, uint8_t* raw, uint8_t* raw_len) {
+  if (packet == nullptr) return;
   packet->path_len = 0;
-  if (raw == nullptr || raw_len == nullptr) return true;
-
-  const uint8_t route = raw[0] & PH_ROUTE_MASK;
-  const bool transport = route == ROUTE_TYPE_TRANSPORT_FLOOD || route == ROUTE_TYPE_TRANSPORT_DIRECT;
-  const size_t at = transport ? 5 : 1;  // the path_len byte
-  if (*raw_len <= at) {
-    *raw_len = 0;
-    return false;
-  }
-  const uint8_t encoded = raw[at];
-  const size_t path_bytes = static_cast<size_t>(encoded & 63) * ((encoded >> 6) + 1);
-  if (at + 1 + path_bytes > *raw_len) {
-    *raw_len = 0;
-    return false;
-  }
-  memmove(&raw[at + 1], &raw[at + 1 + path_bytes], *raw_len - (at + 1 + path_bytes));
-  raw[at] = 0;
-  *raw_len = static_cast<uint8_t>(*raw_len - path_bytes);
-  return true;
+  if (raw != nullptr && raw_len != nullptr) *raw_len = packet->writeTo(raw);
 }
 
 void hashedOrigin(const uint8_t* pub_key, char* out, size_t out_size) {

@@ -82,7 +82,7 @@ TEST(MQTTGdprStrip, FloodPathLeavesRawAndLenButNotTheHash) {
   const std::string hash_before = hashOf(p);
   ASSERT_EQ(2 + 3 + 40, w.len);
 
-  ASSERT_TRUE(MQTTGdpr::stripPath(&p, w.raw, &w.len));
+  MQTTGdpr::stripPath(&p, w.raw, &w.len);
   EXPECT_EQ(0, p.path_len);
   EXPECT_EQ(2 + 40, w.len);
   const Wire expected = wireOf(p);
@@ -106,7 +106,7 @@ TEST(MQTTGdprStrip, DirectPathWithTransportCodesAndTwoByteHashes) {
   EXPECT_EQ(2u, before["path"].as<JsonArray>().size());
   const std::string hash_before = hashOf(p);
 
-  ASSERT_TRUE(MQTTGdpr::stripPath(&p, w.raw, &w.len));
+  MQTTGdpr::stripPath(&p, w.raw, &w.len);
   EXPECT_EQ(1 + 4 + 1 + 40, w.len);
   EXPECT_EQ(0, w.raw[5]);
   const Wire expected = wireOf(p);
@@ -123,26 +123,33 @@ TEST(MQTTGdprStrip, NoPathIsANoOp) {
   mesh::Packet p = makePacket(PAYLOAD_TYPE_ADVERT, ROUTE_TYPE_FLOOD, 0, somePayload());
   Wire w = wireOf(p);
   const std::string before = hex(w.raw, w.len);
-  ASSERT_TRUE(MQTTGdpr::stripPath(&p, w.raw, &w.len));
+  MQTTGdpr::stripPath(&p, w.raw, &w.len);
   EXPECT_EQ(before, hex(w.raw, w.len));
-  EXPECT_TRUE(MQTTGdpr::stripPath(&p, nullptr, nullptr));
-  EXPECT_FALSE(MQTTGdpr::stripPath(nullptr, w.raw, &w.len));
+  MQTTGdpr::stripPath(nullptr, w.raw, &w.len);
+  EXPECT_EQ(before, hex(w.raw, w.len));
 }
 
-TEST(MQTTGdprStrip, RawThatDoesNotHoldItsPathIsRefused) {
+TEST(MQTTGdprStrip, WithoutRawThePacketIsStillStripped) {
+  mesh::Packet p = makePacket(PAYLOAD_TYPE_GRP_TXT, ROUTE_TYPE_FLOOD, 3, somePayload());
+  MQTTGdpr::stripPath(&p, nullptr, nullptr);
+  EXPECT_EQ(0, p.path_len);
+}
+
+TEST(MQTTGdprStrip, RawThatDoesNotMatchItsPacketIsRewrittenFromTheStrippedCopy) {
   mesh::Packet p = makePacket(PAYLOAD_TYPE_GRP_TXT, ROUTE_TYPE_FLOOD, 3, somePayload());
   Wire w = wireOf(p);
   w.raw[1] = 63;  // claims 63 hops, far more than the bytes present
   w.len = 20;
-  EXPECT_FALSE(MQTTGdpr::stripPath(&p, w.raw, &w.len));
-  EXPECT_EQ(0, w.len);
-  EXPECT_EQ(0, p.path_len);  // the copy is stripped either way
+  MQTTGdpr::stripPath(&p, w.raw, &w.len);
+  EXPECT_EQ(0, p.path_len);
+  const Wire expected = wireOf(p);
+  EXPECT_EQ(hex(expected.raw, expected.len), hex(w.raw, w.len));
 
-  // A raw cut off at its header.
+  // Raw cut off at its header: never published empty.
   Wire tiny = wireOf(p);
   tiny.len = 1;
-  EXPECT_FALSE(MQTTGdpr::stripPath(&p, tiny.raw, &tiny.len));
-  EXPECT_EQ(0, tiny.len);
+  MQTTGdpr::stripPath(&p, tiny.raw, &tiny.len);
+  EXPECT_EQ(2 + 40, tiny.len);
 }
 
 TEST(MQTTGdprStrip, SignalStripOmitsSnrRssiAndScore) {
