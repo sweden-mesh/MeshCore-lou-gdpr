@@ -17,7 +17,7 @@ on:
         default: main
       revision:
         description: "the revision, lou-<nn>"
-        default: lou-24rc1
+        default: lou-24rc2
       release_pubkey:
         description: "the release key's public half (64 hex), baked into every image"
         default: 38A263C44AF0E60E766AEF4A2D985ECE2FC16FFC533BF453A37FF4CF15A9325C
@@ -62,7 +62,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install platformio
       - run: bash tools/lou-tests.sh
-      - run: pio test -e native -e native_ota_channel -e native_kiss_modem -e native_jwt_helper -e native_v2 -e native_ar -e native_rc -e native_arrc
+      - run: pio test -e native -e native_ota_channel -e native_kiss_modem -e native_jwt_helper -e native_mqtt_gdpr -e native_v2 -e native_ar -e native_rc -e native_arrc
 
   # No fork function may put 2 KB or more, or an unbounded frame, on the stack (TODO 20,
   # L23-2): one Observer build with -fstack-usage, read by lou-lib's tools/check_stack_frames.py.
@@ -185,8 +185,21 @@ jobs:
     needs: [build, stack-frames]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref }}", path: base }
       - uses: actions/download-artifact@v4
         with: { pattern: "img-*", merge-multiple: true, path: candidate }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install platformio
+      - name: Every Observer image is baked for this repository's channel
+        run: |
+          # lou-lib's verify_ota_channel.py against the repository this runs in (L24-32): an image
+          # baked for another repository's channel (the old MeshCore-lou, another lineage) fails.
+          shopt -s nullglob
+          imgs=("$PWD"/candidate/*_observer_mqtt-*.bin)
+          [ ${#imgs[@]} -eq 0 ] && { echo "no Observer images"; exit 0; }
+          cd base && bash tools/lou-tool.sh verify_ota_channel.py --repo "$GITHUB_REPOSITORY" --expect prod --no-compat "${imgs[@]}"
       - name: Hashes, and every Observer image has its unsigned manifest
         working-directory: candidate
         run: |

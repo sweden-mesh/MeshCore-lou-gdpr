@@ -1,7 +1,8 @@
 # New upstream versions into this base, up to a pull request (UPSTREAM-1). Every morning lou-lib's
-# tools/upstream-check.sh asks whether there is a newer upstream than main carries: the head of
-# agessaman's observer-firmware.
-# A clean merge becomes a branch upstream/observer-<name> and a pull request into main, with the
+# tools/upstream-check.sh asks whether there is a newer upstream than main carries: the newest
+# gdpr-v* release tag of sweden-mesh/MeshCore-observer-gdpr (its releases, never its branches, and
+# never agessaman directly).
+# A clean merge becomes a branch upstream/gdpr-<tag> and a pull request into main, with the
 # build check and the unit tests started on it; a conflict becomes an issue listing the files. It
 # never merges into main and never releases: a release stays the operator's deliberate, monthly step.
 name: Upstream versions
@@ -24,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: observer, base: main }
+          - { kind: gdpr, base: main }
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
