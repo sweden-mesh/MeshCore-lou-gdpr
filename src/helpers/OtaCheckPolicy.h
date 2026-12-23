@@ -5,6 +5,11 @@
 namespace OtaCheckPolicy {
 
 constexpr uint32_t kRefreshMs = 60000;
+// The check task's FreeRTOS priority: the idle task's. Its TLS handshake is seconds of CPU on
+// core 0; at priority 1, beside the MQTT slots' own handshakes after a boot, it filled every
+// gap they left, IDLE0 never ran and the task watchdog restarted the node (L24-60). At the
+// idle priority it shares those gaps with IDLE0 and runs only when nothing else wants core 0.
+constexpr unsigned kTaskPriority = 0;
 enum class Activity : uint8_t { Idle, Check, Update };
 enum class Reply : uint8_t { Started, Running, Cached, Busy };
 

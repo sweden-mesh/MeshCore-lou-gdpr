@@ -124,6 +124,11 @@ TEST(OtaCheckPolicy, GetOtaNamesTheNewerOfTheManualAndAutomaticCheck) {
   EXPECT_FALSE(OTA::manualIsLatest(true, 11, true, 10));
 }
 
+TEST(OtaCheckPolicy, CheckTaskRunsAtTheIdlePriority) {
+  // Above it, the check's handshake beside two MQTT handshakes starves IDLE0 (L24-60).
+  EXPECT_EQ(0u, OTA::kTaskPriority);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -38,6 +38,7 @@
 #include "bridges/MQTTBridge.h"
 #include <atomic>
 
+static_assert(OtaCheckPolicy::kTaskPriority == tskIDLE_PRIORITY, "the check must not starve IDLE0");
 static portMUX_TYPE ota_check_mux = portMUX_INITIALIZER_UNLOCKED;
 static struct {
   OtaCheckPolicy::State state;
@@ -288,7 +289,7 @@ void ESP32Board::otaCheck(uint8_t channel, const char* current_ver, char reply[]
   // Core 0's idle task frees the finished worker's stack and TCB.
   if (read.start) ota_heapNote("the check task");
   if (read.start && xTaskCreatePinnedToCore(ota_check_entry, "ota-check", kOtaTlsTaskStack,
-                                           nullptr, 1, nullptr, 0) != pdPASS) {
+                                           nullptr, OtaCheckPolicy::kTaskPriority, nullptr, 0) != pdPASS) {
     strcpy(snapshot, "ERR: OTA task spawn failed");
     ota_heapAppend(snapshot);
     portENTER_CRITICAL(&ota_check_mux);
