@@ -1,4 +1,6 @@
 Ebyte_EoRa-S3_repeater_observer_mqtt asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Ebyte_EoRa-S3_repeater_observer_mqtt-asarrc
+EtherMesh_1W_r3_repeater_observer_mqtt asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=EtherMesh_1W_r3_repeater_observer_mqtt-asarrc
+EtherMesh_1W_repeater_observer_mqtt asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=EtherMesh_1W_repeater_observer_mqtt-asarrc
 Heltec_E213_repeater_observer_mqtt asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Heltec_E213_repeater_observer_mqtt-asarrc
 Heltec_E290_repeater_observer_mqtt asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Heltec_E290_repeater_observer_mqtt-asarrc
 Heltec_T190_repeater_observer_mqtt asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Heltec_T190_repeater_observer_mqtt-asarrc
