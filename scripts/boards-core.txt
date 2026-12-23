@@ -1,7 +1,7 @@
 # The core boards: every repeater env of this MeshCore that builds with the fork's features
 # and fits (TODO 22a ruling 9; the board sweep of 2026-11-10, `build-matrix.sh -b all`, 93 of 94
-# fit, flash at most 94 %). Upstream's env names; one per line. Built by scripts/build-matrix.sh
-# on fork/core for each core combination.
+# fit, flash at most 94 %). Upstream's env names; one per line. Built by lou-lib's tools/build-matrix.sh
+# (tools/lou-tool.sh build-matrix.sh) for each core combination.
 #
 # Left out: ThinkNode_M8_repeater, which does not link in MeshCore 1.18.0 with or without the
 # fork (EnvironmentSensorManager is not built into that env).

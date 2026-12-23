@@ -21,7 +21,7 @@ enum OtaChannel : uint8_t {
 // OTA-capable build. On a non-OTA build it returns nullptr.
 //
 // Each base is stored behind an "ota-base-<channel>:" tag so CI can read a binary's
-// channels back with `strings` (scripts/verify_ota_channel.py). Returning a pointer
+// channels back with `strings` (lou-lib's tools/verify_ota_channel.py). Returning a pointer
 // into the tagged array keeps the tag referenced, so the linker cannot drop it.
 #if defined(OTA_MANIFEST_BASE)
 #define OTA_BASE_TAG_NATIVE "ota-base-native:"
