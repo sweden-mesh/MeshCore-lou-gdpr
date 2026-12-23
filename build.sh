@@ -167,17 +167,17 @@ build_firmware() {
   # e.g: RAK_4631_Repeater-v1.0.0-SHA
   FIRMWARE_FILENAME="$1-${FIRMWARE_VERSION_STRING}"
 
-  # Tag the *embedded* version for observer builds, e.g. v1.0.0-observer-abcdef,
-  # so `ver`, the MQTT firmware_version/client_version, and SNMP all identify the
-  # fork. The filename above carries the same version + build number but no
-  # variant/channel tag: the env name already contains "observer", and the web
-  # flasher keys off that existing pattern.
+  # Tag the *embedded* version for observer builds, e.g. v1.0.0-gdpr-abcdef,
+  # so `ver`, the MQTT firmware_version/client_version, the alive message and SNMP
+  # all identify the GDPR Observer rather than agessaman's. The filename above
+  # carries the same version + build number but no variant/channel tag: the env
+  # name already contains "observer", and the web flasher keys off that pattern.
   VARIANT_TAG=""
   case "$1" in
-    *observer*) VARIANT_TAG="-observer" ;;
+    *observer*) VARIANT_TAG="-gdpr" ;;
   esac
 
-  # Optional release-channel marker (e.g. OTA_CHANNEL_TAG=beta -> "-observer-beta"),
+  # Optional release-channel marker (e.g. OTA_CHANNEL_TAG=beta -> "-gdpr-beta"),
   # so `ver` / MQTT firmware_version / SNMP identify which channel a node runs
   # without having to infer it from log behavior. Safe for the OTA version logic:
   # ota_parseVersion() reads only up to the first '-' and ota_extractHash() takes
@@ -187,7 +187,7 @@ build_firmware() {
   fi
 
   # Embedded version: base + build number (4th component) + variant/channel tag
-  # + hash, e.g. v1.16.0.5-observer-abcdef, so the node reports its build and
+  # + hash, e.g. v1.16.0.5-gdpr-abcdef, so the node reports its build and
   # `ota check` can show how many builds behind it is.
   EMBEDDED_VERSION_STRING="${FIRMWARE_VERSION}${BUILD_NUMBER_SUFFIX}${VARIANT_TAG}-${COMMIT_HASH}"
 
