@@ -4,6 +4,7 @@
 
 #include "LinkStallPolicy.h"
 #include <helpers/MQTTConnectionPolicy.h>
+#include "WifiPromptReconnectPolicy.h"
 #include "WifiPowerSavePolicy.h"
 #include "WifiTxPowerPolicy.h"
 

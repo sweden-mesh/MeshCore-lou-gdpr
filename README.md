@@ -7,7 +7,7 @@ lets the owner withhold personal data from MQTT. It is not the official MeshCore
 - **Base:** the gdpr fork's release tag `gdpr-v1.19.0-1`. Later gdpr tags come in by the upstream sync (never
   the gdpr fork's branches, never agessaman directly).
 - **Shared code:** [lou-lib](https://github.com/sweden-mesh/lou-lib), pinned in `platformio.ini`
-  (`[lou] lib = https://github.com/sweden-mesh/lou-lib.git#lou-24rc1`). A local checkout:
+  (`[lou] lib = https://github.com/sweden-mesh/lou-lib.git#lou-24rc2`). A local checkout:
   `[lou]` / `lib = symlink://../lou-lib` in `platformio.local.ini`. `tools/lou-tests.sh` copies lou-lib's host
   suites into `test/`; `tools/lou-tool.sh <tool>` runs lou-lib's tools.
 - **Releases:** none yet. This repository never publishes to the gdpr fork's own OTA channel: the gdpr fork's
@@ -85,6 +85,7 @@ touches only these. A = added, M = changed, D = removed.
 - A `scripts/fork-sync.sh`
 - M `scripts/generate_cert_bundle.py`
 - M `scripts/tests/test_build_reduced_tls.py`
+- A `scripts/tests/test_ota_channel_gdpr.py`
 - D `scripts/verify_ota_channel.py`
 - M `src/Dispatcher.h`
 - M `src/helpers/AutoDiscoverRTCClock.cpp`
@@ -96,7 +97,7 @@ touches only these. A = added, M = changed, D = removed.
 - M `src/helpers/ESP32Board.cpp`
 - M `src/helpers/ESP32Board.h`
 - M `src/helpers/ESP32ManifestOTA.cpp`
-- M `src/helpers/MQTTConnectionPolicy.h`
+- D `src/helpers/MQTTConnectionPolicy.h`
 - A `src/helpers/MqttControlSlotRepair.h`
 - M `src/helpers/MQTTDefaults.h`
 - D `src/helpers/MQTTObserverValidation.h`
@@ -107,12 +108,15 @@ touches only these. A = added, M = changed, D = removed.
 - M `src/helpers/MQTTTopicRouter.h`
 - M `src/helpers/NetworkLink.cpp`
 - M `src/helpers/NetworkPolicy.h`
+- M `src/helpers/NtpClockSync.h`
+- M `src/helpers/NtpDiagPolicy.h`
 - M `src/helpers/ObserverCLI.cpp`
 - M `src/helpers/RegionMap.cpp`
 - M `src/helpers/RegionMap.h`
 - A `src/helpers/RtcBackup.h`
 - M `src/helpers/ui/server/UITask.h`
 - M `src/helpers/ui/ST7735Display.cpp`
+- A `src/helpers/WifiPromptReconnectPolicy.h`
 - M `src/MeshCore.h`
 - A `test/data/build-matrix-companion.txt`
 - A `test/data/build-matrix-core.txt`
@@ -133,8 +137,10 @@ touches only these. A = added, M = changed, D = removed.
 Removed workflows: the gdpr fork's release builders (`build-observer-firmwares.yml`,
 `build-observer-firmwares-beta.yml`), its flasher sync (`sync-flasher-content.yml`), and upstream's release
 builders (`firmware-builder.yml` and its three callers), so that no workflow here can release or upload.
-`src/helpers/MQTTConnectionPolicy.h` is also in lou-lib; the copy here is lou-lib's plus the gdpr fork's
-Wi-Fi reconnect additions.
+`src/helpers/MQTTConnectionPolicy.h` is lou-lib's: the gdpr fork's Wi-Fi reconnect additions to it are in
+`src/helpers/WifiPromptReconnectPolicy.h` until lou-lib takes them. `NtpClockSync.h` calls lou-lib's
+`chooseFallbackClock` with the never-set check off (as the gdpr fork's four-argument one); the bridge keeps lou's
+clock sync, so its step-back clamp is not used.
 
 ---
 

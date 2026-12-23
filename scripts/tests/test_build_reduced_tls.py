@@ -74,6 +74,31 @@ exit "${BUILD_TEST_FETCH_EXIT:-0}"
             self.assertIn("-DRELEASE_FIXTURE", line)
             self.assertEqual("-DOTA_POLL_UNAVAILABLE" in line, variant == unsupported)
 
+    def flags_of(self, **variables):
+        flags_log = self.root / "flags.log"
+        result = self.build("observer_fixture", BUILD_TEST_FLAGS_LOG=str(flags_log), **variables)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return flags_log.read_text().splitlines()[0]
+
+    def test_default_channel_is_this_repository(self):
+        # lou: each repository bakes its own channel (L24-32), never the old MeshCore-lou,
+        # lou-observer's, nor the gdpr fork's own observer-gdpr-ota.
+        line = self.flags_of()
+        repo = "https://github.com/sweden-mesh/MeshCore-lou-gdpr/releases"
+        self.assertIn("-DOTA_MANIFEST_BASE='\"%s/latest/download\"'" % repo, line)
+        self.assertIn("-DOTA_MANIFEST_BASE_STABLE='\"%s/latest/download\"'" % repo, line)
+        self.assertIn("-DOTA_MANIFEST_BASE_DEV='\"%s/download/beta\"'" % repo, line)
+        self.assertNotIn("MeshCore-lou/releases", line)
+        self.assertNotIn("MeshCore-lou-observer", line)
+        self.assertNotIn("observer-gdpr-ota", line)
+
+    def test_channel_follows_the_repository_named(self):
+        line = self.flags_of(LOU_OTA_REPO="sweden-mesh/MeshCore-lou-observer")
+        repo = "https://github.com/sweden-mesh/MeshCore-lou-observer/releases"
+        self.assertIn("-DOTA_MANIFEST_BASE='\"%s/latest/download\"'" % repo, line)
+        self.assertIn("-DOTA_MANIFEST_BASE_DEV='\"%s/download/beta\"'" % repo, line)
+        self.assertNotIn("MeshCore-lou-gdpr", line)
+
     def test_caller_values_survive_for_both_build_steps(self):
         for mode in ("0", "", "1", "auto"):
             with self.subTest(mode=mode):

@@ -208,7 +208,10 @@ build_firmware() {
   # The auto-reply fork's channel (2026-10-08, ar-11): the GitHub releases of the fork.
   # `releases/latest/download/<asset>` redirects to the newest release's asset, so one
   # baked-in base serves every release; the node follows the redirect over TLS.
-  OTA_MANIFEST_BASE_URL="${OTA_MANIFEST_BASE_URL:-https://github.com/sweden-mesh/MeshCore-lou/releases/latest/download}"
+  # Each lou repository bakes its own (L24-32): this one is MeshCore-lou-gdpr, never the
+  # old MeshCore-lou nor another lineage's. lou-lib's verify_ota_channel.py checks the image.
+  LOU_OTA_REPO="${LOU_OTA_REPO:-sweden-mesh/MeshCore-lou-gdpr}"
+  OTA_MANIFEST_BASE_URL="${OTA_MANIFEST_BASE_URL:-https://github.com/${LOU_OTA_REPO}/releases/latest/download}"
 
   # The release key's public half (64 hex). An image is flashed only when the manifest's
   # signature by this key verifies (OtaVerifyLogic.h); a build without it refuses every
@@ -224,10 +227,10 @@ build_firmware() {
   # the build's NATIVE channel (= stable base for stable builds, dev base for dev
   # builds), so `ota branch default` resolves correctly. These must match the
   # production (/v) and beta (/beta/v) manifest paths.
-  # The fork has one channel, signed by its release key; the Observer's own channels would
-  # only answer with manifests that key refuses, so both names point at the fork's.
+  # Both are this repository's, signed by its release key; the Observer's own channels would
+  # only answer with manifests that key refuses. Beta is the release tagged beta (lou-21).
   OTA_MANIFEST_BASE_STABLE_URL="${OTA_MANIFEST_BASE_STABLE_URL:-$OTA_MANIFEST_BASE_URL}"
-  OTA_MANIFEST_BASE_DEV_URL="${OTA_MANIFEST_BASE_DEV_URL:-$OTA_MANIFEST_BASE_URL}"
+  OTA_MANIFEST_BASE_DEV_URL="${OTA_MANIFEST_BASE_DEV_URL:-https://github.com/${LOU_OTA_REPO}/releases/download/beta}"
   # The fork has no polling channel: without a poll URL `ota branch poll` follows the
   # native channel and reports poll unavailable (OtaChannel.h). Set one to add it.
   local poll_flags=""

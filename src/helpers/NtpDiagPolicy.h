@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "MQTTReplyFormat.h"
+#include <helpers/MQTTReplyFormat.h>
 
 namespace NtpDiagPolicy {
 

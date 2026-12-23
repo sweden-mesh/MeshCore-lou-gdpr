@@ -5547,9 +5547,9 @@ bool MQTTBridge::syncTimeWithNTP(bool force, bool primary_only, int attempts_per
   const uint32_t kMinValidEpoch = kNtpMinValidEpoch;
   const char* ntp_server_used = nullptr;
 
-    bool hasRtc() const { return rtc != nullptr; }
-    uint32_t rtcNow() const { return rtc->getCurrentTime(); }
-    unsigned long systemNow() const { return (unsigned long)time(nullptr); }
+  const int kMaxNtpRetriesPerServer = attempts_per_server > 0 ? attempts_per_server : 1;
+  for (int s = 0; s < server_count && !ntp_ok; s++) {
+    const char* server = servers[s];
 
     for (int attempt = 1; attempt <= kMaxNtpRetriesPerServer && !ntp_ok; attempt++) {
       if (attempt > 1) {

@@ -3,6 +3,7 @@
 #include <limits>
 
 #include "helpers/MQTTConnectionPolicy.h"
+#include "helpers/WifiPromptReconnectPolicy.h"
 
 namespace Policy = MQTTConnectionPolicy;
 

@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-#include "MQTTConnectionPolicy.h"
+#include <helpers/MQTTConnectionPolicy.h>
 #include "NtpSyncPolicy.h"
 
 namespace NtpClockSync {
@@ -41,8 +41,10 @@ Result sync(const char* const* servers, int server_count, int attempts_per_serve
     // Read both: on a cold boot with an RTC chip, libc still holds the 2024 placeholder.
     const unsigned long system_time = clock.systemNow();
     const uint32_t rtc_time = has_rtc ? clock.rtcNow() : 0;
+    // lou-lib's chooseFallbackClock also refuses a never-set clock; baseline and uptime 0
+    // turn that test off (no reading >= min_valid_epoch is within 120 s of 0), as before.
     switch (MQTTConnectionPolicy::chooseFallbackClock(
-        primary_only, (uint32_t)system_time, rtc_time, min_valid_epoch)) {
+        primary_only, (uint32_t)system_time, rtc_time, min_valid_epoch, 0, 0)) {
       case MQTTConnectionPolicy::ClockSource::None:
         return result;
       case MQTTConnectionPolicy::ClockSource::System:
