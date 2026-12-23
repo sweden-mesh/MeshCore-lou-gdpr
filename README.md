@@ -203,6 +203,7 @@ touches only these. A = added, M = changed, D = removed.
 - M `src/helpers/NetworkPolicy.h`
 - M `src/helpers/NtpClockSync.h`
 - M `src/helpers/NtpDiagPolicy.h`
+- A `src/helpers/NtpServerStep.h`
 - M `src/helpers/ObserverCLI.cpp`
 - M `src/helpers/RegionMap.cpp`
 - M `src/helpers/RegionMap.h`
@@ -222,6 +223,7 @@ touches only these. A = added, M = changed, D = removed.
 - M `test/test_mqtt_prefs_serializer/test_mqtt_prefs_serializer.cpp`
 - M `test/test_mqtt_presets/test_mqtt_presets.cpp`
 - M `test/test_network_policy/test_network_policy.cpp`
+- A `test/test_ntp_server_step/test_ntp_server_step.cpp`
 - A `test/test_rtc_backup/test_rtc_backup.cpp`
 - A `tools/lou-tests.sh`
 - A `tools/lou-tool.sh`
@@ -232,8 +234,8 @@ Removed workflows: the gdpr fork's release builders (`build-observer-firmwares.y
 builders (`firmware-builder.yml` and its three callers), so that no workflow here can release or upload.
 `src/helpers/MQTTConnectionPolicy.h` is lou-lib's: the gdpr fork's Wi-Fi reconnect additions to it are in
 `src/helpers/WifiPromptReconnectPolicy.h` until lou-lib takes them. `NtpClockSync.h` calls lou-lib's
-`chooseFallbackClock` with the never-set check off (as the gdpr fork's four-argument one); the bridge keeps lou's
-clock sync, so its step-back clamp is not used.
+`chooseFallbackClock` with the never-set check off (as the gdpr fork's four-argument one). The bridge keeps lou's
+clock sync and applies the gdpr fork's backward-step clamp to a server's answer (`NtpServerStep.h`).
 
 ---
 

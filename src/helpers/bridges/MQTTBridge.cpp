@@ -3,6 +3,7 @@
 #include "../WifiPowerSavePolicy.h"
 #include <helpers/MQTTConnectionPolicy.h>
 #include "../NtpClockSync.h"
+#include "../NtpServerStep.h"
 #include "../NtpSyncPolicy.h"
 #include "../NtpValidation.h"
 #include "../MQTTMessageBuilder.h"
@@ -5539,8 +5540,8 @@ bool MQTTBridge::syncTimeWithNTP(bool force, bool primary_only, int attempts_per
     server_count = fillNtpServerList(_obs, servers);
   }
 
-  // lou-gdpr merge: lou's clock-trust sync kept; NtpClockSync's step-back clamp is not wired in (L24-59).
-  (void)allow_step_back;
+  // lou-gdpr merge: lou's clock-trust sync kept, with the gdpr fork's backward-step clamp
+  // applied to a server's answer below (NtpServerStep, L24-65).
   bool ntp_ok = false;
   bool server_answered = false;
   unsigned long epochTime = 0;
@@ -5568,6 +5569,18 @@ bool MQTTBridge::syncTimeWithNTP(bool force, bool primary_only, int attempts_per
         if (why == kNtpDnsFailedReason) break;   // no send happened; try the next server
       }
     }
+  }
+
+  if (server_answered) {
+    // Read before anything writes a clock: an RTC chip is the clock of record when present.
+    const uint32_t current = _rtc ? _rtc->getCurrentTime() : (uint32_t)time(nullptr);
+    const auto step = NtpServerStep::apply(current, (uint32_t)epochTime, allow_step_back,
+                                           _ntp_validated_once);
+    if (step.clamped) {
+      MQTT_DEBUG_PRINTLN("NTP backward step clamped: current=%lu proposed=%lu applied=%lu",
+          (unsigned long)current, epochTime, (unsigned long)step.applied);
+    }
+    epochTime = step.applied;
   }
 
   // There is deliberately no SNTP fallback here any more.
