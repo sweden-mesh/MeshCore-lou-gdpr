@@ -353,6 +353,7 @@ public:
   // Returns true when a feature answered it in 'reply'. 'mesh_admin' is true only for a
   // command from a client logged in over the mesh with the admin password.
   bool handleCommand(uint32_t sender_timestamp, char* command, char* reply, bool mesh_admin);
+  bool handleGetConfigCommand(const char* command, char* reply);   // GetConfigHooks.cpp
 
   // The end of MyMesh::allowPacketForward: false while the battery cut-off holds, and for a
   // flood advert over its sender's advert.limit.

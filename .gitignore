@@ -49,6 +49,7 @@ src/idf_component.yml
 /test/test_fork_arrival/
 /test/test_fork_seams/
 /test/test_fork_settings/
+/test/test_get_config/
 /test/test_login_throttle/
 /test/test_mesh_clock/
 /test/test_mqtt_control/
@@ -61,6 +62,7 @@ src/idf_component.yml
 /test/stubs/
 /test/data/command-verdicts-rc.txt
 /test/data/command-verdicts.txt
+/test/data/get-config-v1.json
 /test/data/malive-vectors.json
 /test/data/manifest-lou-14-example.json
 /test/data/manifest-lou-21-example-alias-ar.json
