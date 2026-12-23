@@ -35,6 +35,18 @@ inline Read read(State& state, uint32_t now, uint8_t channel) {
           start, age};
 }
 
+// The cached answer's age, for a report that must not start a check (`get ota`).
+inline bool peek(const State& state, uint32_t now, uint8_t channel, uint32_t* age_ms) {
+  if (!state.cached || state.channel != channel) return false;
+  *age_ms = now - state.completed_ms;
+  return true;
+}
+
+// `get ota` names the newer of the last `ota check` and the last automatic check.
+inline bool manualIsLatest(bool manual, uint32_t manual_age_s, bool automatic, uint32_t auto_age_s) {
+  return manual && (!automatic || manual_age_s <= auto_age_s);
+}
+
 inline void complete(State& state, uint32_t now, uint8_t channel) {
   state.completed_ms = now;
   state.channel = channel;

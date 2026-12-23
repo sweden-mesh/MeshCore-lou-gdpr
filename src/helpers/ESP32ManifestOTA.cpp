@@ -316,6 +316,17 @@ void ESP32Board::otaCheck(uint8_t channel, const char* current_ver, char reply[]
   }
 }
 
+bool ESP32Board::otaLastCheck(uint8_t channel, char* out, size_t out_size, uint32_t* age_ms) {
+  portENTER_CRITICAL(&ota_check_mux);
+  const bool cached = OtaCheckPolicy::peek(ota_check.state, millis(), channel, age_ms);
+  if (cached) {
+    strncpy(out, ota_check.reply, out_size - 1);
+    out[out_size - 1] = 0;
+  }
+  portEXIT_CRITICAL(&ota_check_mux);
+  return cached;
+}
+
 // Embedded CA bundle (produced by board_build.embed_files). Weak so non-bundle
 // builds still link; we check for presence at runtime.
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_src_certs_x509_crt_bundle_bin_start") __attribute__((weak));
@@ -819,6 +830,7 @@ bool ESP32Board::otaFromManifest(const char* manifest_base, const char* current_
   return false;
 }
 bool ESP32Board::otaNeedsUpdateMode() { return false; }
+bool ESP32Board::otaLastCheck(uint8_t, char*, size_t, uint32_t*) { return false; }
 bool ESP32Board::otaImagePending() { return false; }
 void ESP32Board::otaRebootIntoUpdateMode(uint8_t) { esp_restart(); }
 bool ESP32Board::otaUpdateModeTake(uint8_t*, uint8_t*) { return false; }

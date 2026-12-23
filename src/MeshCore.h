@@ -85,6 +85,8 @@ public:
     (void)report_to_serial;
     strcpy(reply, "ERR: online OTA not supported on this build");
   }
+  // The last otaCheck answer for this channel and its age, without starting a check.
+  virtual bool otaLastCheck(uint8_t channel, char* out, size_t out_size, uint32_t* age_ms) { return false; }
   // True where a manifest fetch beside the running MQTT sessions would not fit the heap.
   virtual bool otaNeedsUpdateMode() { return false; }
   // True while the running image waits to prove itself: a reboot then rolls it back.

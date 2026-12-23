@@ -10,6 +10,7 @@
 #include <helpers/ForkArrival.h>
 #include <helpers/ForkText.h>
 #include <helpers/OtaChannel.h>
+#include <helpers/OtaCheckPolicy.h>
 #include <helpers/OtaUpdateMode.h>
 
 #define OTA_SETTINGS_FILE        "/ota"
@@ -152,10 +153,18 @@ bool Fork::handleOtaCommand(char* command, char* reply) {
     }
 #endif
 #if defined(OTA_MANIFEST_BASE)
-    sprintf(reply, "> channel %s, auto %s/%uh, last check %s, next %s",
+    char manual[sizeof(_ota_last_result)], last[sizeof(_ota_last_result)];
+    uint32_t age_ms = 0;
+    const bool checked = _mesh._cli.getBoard()->otaLastCheck(_mesh._prefs.ota_channel, manual, sizeof(manual), &age_ms);
+    const uint32_t auto_age = _mesh.getRTCClock()->getCurrentTime() - _ota_last_check;
+    if (OtaCheckPolicy::manualIsLatest(checked, age_ms / 1000, _ota_last_result[0] != 0, auto_age)) {
+      snprintf(last, sizeof(last), "[%lus ago] %s", (unsigned long)(age_ms / 1000), manual);
+    } else {
+      strcpy(last, _ota_last_result[0] ? _ota_last_result : "(none yet)");
+    }
+    snprintf(reply, 160, "> channel %s, auto %s/%uh, last check %s, next %s",
             OTA_MANIFEST_BASE, _ota_auto ? "on" : "off", (unsigned)_ota_check_hours,
-            _ota_last_result[0] ? _ota_last_result : "(none yet)",
-            _ota_auto_start_at ? "scheduled" : "-");
+            last, _ota_auto_start_at ? "scheduled" : "-");
 #else
     strcpy(reply, "> no channel in this build (built without build.sh)");
 #endif

@@ -102,6 +102,28 @@ TEST(OtaCheckPolicy, FreshCacheIsNotHiddenByAnotherChannelsCheck) {
   EXPECT_FALSE(back.start);
 }
 
+TEST(OtaCheckPolicy, PeekReportsTheCachedAnswerWithoutStartingACheck) {
+  OTA::State state;
+  uint32_t age = 7;
+  EXPECT_FALSE(OTA::peek(state, 100, 0, &age));
+  OTA::read(state, 100, 0);
+  EXPECT_FALSE(OTA::peek(state, 200, 0, &age));
+  OTA::complete(state, 300, 0);
+  EXPECT_TRUE(OTA::peek(state, 70300, 0, &age));
+  EXPECT_EQ(70000u, age);
+  EXPECT_EQ(OTA::Activity::Idle, state.activity);
+  EXPECT_FALSE(OTA::peek(state, 70300, 2, &age));
+}
+
+TEST(OtaCheckPolicy, GetOtaNamesTheNewerOfTheManualAndAutomaticCheck) {
+  EXPECT_FALSE(OTA::manualIsLatest(false, 0, false, 0));
+  EXPECT_FALSE(OTA::manualIsLatest(false, 0, true, 10));
+  EXPECT_TRUE(OTA::manualIsLatest(true, 5000, false, 0));
+  EXPECT_TRUE(OTA::manualIsLatest(true, 10, true, 11));
+  EXPECT_TRUE(OTA::manualIsLatest(true, 10, true, 10));
+  EXPECT_FALSE(OTA::manualIsLatest(true, 11, true, 10));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -174,6 +174,7 @@ public:
   // current_ver must have static lifetime, like FIRMWARE_VERSION.
   void otaCheck(uint8_t channel, const char* current_ver, char reply[],
                 bool report_to_serial = false) override;
+  bool otaLastCheck(uint8_t channel, char* out, size_t out_size, uint32_t* age_ms) override;
   bool otaNeedsUpdateMode() override;
   bool otaImagePending() override;
   // Update mode (OtaUpdateMode.h): the request arms the RTC trigger and restarts; the boot
