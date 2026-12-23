@@ -354,7 +354,7 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
     stats.n_packets_recv = radio_driver.getPacketsRecv();
     stats.n_packets_sent = radio_driver.getPacketsSent();
     stats.total_air_time_secs = getTotalAirTime() / 1000;
-    stats.total_up_time_secs = uptime_millis / 1000;
+    stats.total_up_time_secs = uptime.getMillis() / 1000;
     stats.n_sent_flood = getNumSentFlood();
     stats.n_sent_direct = getNumSentDirect();
     stats.n_recv_flood = getNumRecvFlood();
@@ -1231,8 +1231,6 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
       , bridge(nullptr)
 #endif
 {
-  last_millis = 0;
-  uptime_millis = 0;
   next_local_advert = next_flood_advert = 0;
   dirty_contacts_expiry = 0;
   last_read_time = (uint32_t)(0 - SENSOR_READ_INTERVAL_SECS * 1000UL);   // first read is due at once
@@ -1823,7 +1821,7 @@ void MyMesh::buildStatsJson(char* buf, size_t buf_size) {
       "\"sent_flood\":%lu,\"sent_direct\":%lu,\"recv_flood\":%lu,\"recv_direct\":%lu,"
       "\"tx_queue\":%d,\"wifi_rssi\":%s,\"network_medium\":\"%s\","
       "\"ip\":\"%s\",\"mqtt_queue\":%d,\"slots\":[",
-      (unsigned long)(uptime_millis / 1000), (unsigned)board.getBattMilliVolts(),
+      (unsigned long)(uptime.getMillis() / 1000), (unsigned)board.getBattMilliVolts(),
       (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(),
       (unsigned long)ESP.getMaxAllocHeap(),
       (int)_radio->getNoiseFloor(), (int)radio_driver.getLastRSSI(),
@@ -1983,8 +1981,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
 void MyMesh::loop() {
   // Update before dispatching requests, including across millis() wrap.
   uint32_t now = millis();
-  uptime_millis += uint32_t(now - last_millis);
-  last_millis = now;
+  uptime.update();
 
   // Check radio FIRST to ensure we don't miss incoming packets
   // MQTT processing runs in a separate FreeRTOS task on Core 0, so we don't call bridge.loop() here
@@ -2184,7 +2181,7 @@ void MyMesh::loop() {
         (int16_t)(radio_driver.getLastSNR() * 4),
         getNumSentFlood(), getNumSentDirect(),
         getNumRecvFlood(), getNumRecvDirect(),
-        getTotalAirTime() / 1000, uptime_millis / 1000);
+        getTotalAirTime() / 1000, uptime.getMillis() / 1000);
     }
   }
 #endif
