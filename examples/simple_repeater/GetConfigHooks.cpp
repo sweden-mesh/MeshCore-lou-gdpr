@@ -2,8 +2,12 @@
 // over the mesh asks once instead of 28 times (lou-lib docs/get-config.md). The command, the line
 // and its pages are lou-lib's (GetConfig.h); this fills them from the node's own settings on each
 // request and keeps nothing. What the build lacks stays as louConfigInit() left it: empty.
+// NO_FORK_GET_CONFIG leaves it out of a board whose flash it does not fit: `get config` is then
+// answered `??: config`, as by a build that never had it, and the check reads one setting at a time.
 #include "MyMesh.h"
 #include <helpers/GetConfig.h>
+
+#ifndef NO_FORK_GET_CONFIG
 
 bool Fork::handleGetConfigCommand(const char* command, char* reply) {
   const int page = louConfigCommand(command);
@@ -68,3 +72,4 @@ bool Fork::handleGetConfigCommand(const char* command, char* reply) {
   louConfigAnswer(c, page, reply, LOU_CONFIG_PAGE_BYTES + 1);
   return true;
 }
+#endif

@@ -122,7 +122,9 @@ bool Fork::handleCommand(uint32_t sender_timestamp, char* command, char* reply, 
     strcpy(reply, "Err - serial only: it opens the board to anyone in Wi-Fi/BLE range");
     return true;
   }
+#ifndef NO_FORK_GET_CONFIG
   if (handleGetConfigCommand(command, reply)) return true;
+#endif
 #ifdef WITH_MQTT_BRIDGE
   if (handleOtaCommand(command, reply)) return true;
 #endif
