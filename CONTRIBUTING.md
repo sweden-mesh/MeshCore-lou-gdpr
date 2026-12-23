@@ -1,6 +1,8 @@
-**Working on this fork's features?** Read [`docs/fork-contributing.md`](docs/fork-contributing.md)
-first: the two branches, the rule that the fork's files are identical on both, the host
-suites per combination, and the house style. What follows is upstream's own guide.
+**Working on the lou features?** Read
+[fork-contributing.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/fork-contributing.md)
+in lou-lib first: the three bases and the shared library, where code goes, the host suites per
+combination, and the house style. Shared code is changed in
+[lou-lib](https://github.com/sweden-mesh/lou-lib), not here. What follows is upstream's own guide.
 
 ---
 
