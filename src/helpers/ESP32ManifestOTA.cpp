@@ -34,6 +34,7 @@
 #include <nvs.h>
 #include "OtaChannel.h"
 #include "OtaCheckPolicy.h"
+#include "OtaDownloadRetry.h"
 #include <helpers/OtaUpdateMode.h>
 #include "bridges/MQTTBridge.h"
 #include <atomic>
@@ -154,6 +155,8 @@ static struct {
   char tried[OTA_UM_TRIED_LEN];
 } ota_progress;
 static bool ota_update_mode = false;   // the fetch leaves the restart to otaUpdateModeRun()
+static uint32_t ota_um_started_ms = 0;  // update mode's start, for the download's retries
+static uint8_t ota_um_power_save = 0;   // the Wi-Fi power save the retries reconnect with
 
 struct OtaUmTask {
   ESP32Board* board;
@@ -201,6 +204,8 @@ void ESP32Board::otaUpdateModeRun(uint8_t channel, uint8_t counter, const char* 
   Serial.printf("OTA: update mode #%u, channel %s\n", counter, ota_channel_name(channel));
   inhibit_sleep = true;
   ota_update_mode = true;
+  ota_um_started_ms = started;
+  ota_um_power_save = wifi_power_save;
   static OtaUmTask task;
   task.board = this;
   task.ssid = wifi_ssid;
@@ -742,61 +747,142 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   // through HTTPUpdate, which checks the transfer and not the content: the hash the
   // signed manifest names must match what was written before the slot is made
   // bootable, and a mismatch aborts the slot untouched (Update.abort()).
+  // In update mode a transfer that breaks is taken up again (OtaDownloadRetry.h, L24-61):
+  // the fetch waits for the link and asks for the rest; the hash still covers every byte.
   HTTPClient ota_http;
   ota_http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // GitHub's releases/latest/download redirects
   ota_http.setTimeout(30000);   // a cold CDN/GitHub fetch of the .bin can take longer than 20 s
-  if (!ota_http.begin(uclient, file_url)) {
-    inhibit_sleep = false;
-    strcpy(reply, "ERR: image connect failed");
-    return false;
-  }
-  ota_heapNote("the image handshake");
-  int img_code = ota_http.GET();
-  if (img_code != HTTP_CODE_OK) {
-    ota_http.end(); inhibit_sleep = false;
-    snprintf(reply, 160, "ERR: image HTTP %d", img_code);
-    ota_heapAppend(reply);
-    return false;
-  }
-  int total = ota_http.getSize();
-  if (total <= 0) {
-    ota_http.end(); inhibit_sleep = false;
-    strcpy(reply, "ERR: image has no length");
-    return false;
-  }
-  if (!Update.begin((size_t)total, U_FLASH)) {
-    ota_http.end(); inhibit_sleep = false;
-    snprintf(reply, 160, "ERR: no room for %d bytes: %s", total, Update.errorString());
-    return false;
-  }
+  static const char* kImageHeaders[] = { "Content-Range" };
   mbedtls_sha256_context sha;
   mbedtls_sha256_init(&sha);
   mbedtls_sha256_starts(&sha, 0);
-  WiFiClient* img = ota_http.getStreamPtr();
   static uint8_t chunk[1024];
-  int written = 0, decile = -1;
-  bool io_ok = true;
-  while (ota_http.connected() && written < total) {
-    size_t avail = img->available();
-    if (avail == 0) { delay(1); continue; }
-    int n = img->readBytes(chunk, avail > sizeof(chunk) ? sizeof(chunk) : avail);
-    if (n <= 0) { io_ok = false; break; }
-    mbedtls_sha256_update(&sha, chunk, (size_t)n);
-    if (Update.write(chunk, (size_t)n) != (size_t)n) { io_ok = false; break; }
-    written += n;
-    int d = (int)((int64_t)written * 10 / total);
-    if (d != decile) { decile = d; Serial.printf("OTA: %d%%\n", d * 10); }
+  int total = 0, written = 0, decile = -1;
+  uint8_t retry = 0;
+  bool begun = false;   // Update.begin() done: the slot is being written
+  auto fail = [&]() {
+    ota_http.end();
+    uclient.stop();
+    if (begun) Update.abort();
+    mbedtls_sha256_free(&sha);
+    inhibit_sleep = false;
+    Serial.print("OTA: FAILED - "); Serial.println(reply);
+    return false;
+  };
+  for (;;) {
+    if (!ota_http.begin(uclient, file_url)) {
+      strcpy(reply, "ERR: image connect failed");
+      return fail();
+    }
+    ota_http.collectHeaders(kImageHeaders, 1);
+    if (written > 0) {
+      char range[32];
+      snprintf(range, sizeof(range), "bytes=%d-", written);
+      ota_http.addHeader("Range", range);
+    }
+    if (!begun) ota_heapNote("the image handshake");
+    const int img_code = ota_http.GET();
+    bool broken = OtaDownloadRetry::retryable(img_code);
+    int skip = 0;
+    if (!broken && !begun) {
+      if (img_code != HTTP_CODE_OK) {
+        snprintf(reply, 160, "ERR: image HTTP %d", img_code);
+        ota_heapAppend(reply);
+        return fail();
+      }
+      total = ota_http.getSize();
+      if (total <= 0) {
+        strcpy(reply, "ERR: image has no length");
+        return fail();
+      }
+      if (!Update.begin((size_t)total, U_FLASH)) {
+        snprintf(reply, 160, "ERR: no room for %d bytes: %s", total, Update.errorString());
+        return fail();
+      }
+      begun = true;
+    } else if (!broken) {
+      switch (OtaDownloadRetry::resumeHow(img_code, ota_http.header("Content-Range").c_str(),
+                                          ota_http.getSize(), written, total)) {
+        case OtaDownloadRetry::Resume::Range:
+          Serial.printf("OTA: resuming at %d of %d bytes\n", written, total);
+          break;
+        case OtaDownloadRetry::Resume::Skip:
+          Serial.printf("OTA: no Range from the server; skipping %d bytes\n", written);
+          skip = written;
+          break;
+        default:
+          snprintf(reply, 160, "ERR: image HTTP %d on resuming at %d of %d bytes", img_code,
+                   written, total);
+          return fail();
+      }
+    }
+    if (!broken) {
+      WiFiClient* img = ota_http.getStreamPtr();
+      uint32_t last_byte = millis();
+      while (written < total) {
+        size_t avail = img->available();
+        if (avail == 0) {
+          if (!ota_http.connected() ||
+              (uint32_t)(millis() - last_byte) >= OtaDownloadRetry::kStallMs) break;
+          delay(1);
+          continue;
+        }
+        size_t want = avail > sizeof(chunk) ? sizeof(chunk) : avail;
+        if (skip > 0 && want > (size_t)skip) want = (size_t)skip;
+        int n = img->readBytes(chunk, want);
+        if (n <= 0) break;
+        last_byte = millis();
+        if (skip > 0) { skip -= n; continue; }
+        mbedtls_sha256_update(&sha, chunk, (size_t)n);
+        if (Update.write(chunk, (size_t)n) != (size_t)n) {
+          snprintf(reply, 160, "ERR: image write failed at %d of %d bytes: %s", written, total,
+                   Update.errorString());
+          return fail();
+        }
+        written += n;
+        int d = (int)((int64_t)written * 10 / total);
+        if (d != decile) { decile = d; Serial.printf("OTA: %d%%\n", d * 10); }
+      }
+      broken = written < total;
+    }
+    ota_http.end();
+    uclient.stop();
+    if (!broken) break;
+    if (begun) snprintf(reply, 160, "ERR: image short: %d of %d bytes", written, total);
+    else     { snprintf(reply, 160, "ERR: image HTTP %d", img_code); ota_heapAppend(reply); }
+    if (!ota_update_mode) return fail();   // the mesh loop waits on this fetch: no wait here
+    retry++;
+    NetworkLink& network = activeNetworkLink();
+    Serial.printf("OTA: transfer broke (%s); retry %u of %u when %s is up\n", reply, retry,
+                  OtaDownloadRetry::kMaxRetries, network.mediumName());
+    const uint32_t broke_ms = millis();
+    OtaDownloadRetry::Wait wait;
+    uint32_t last_note = broke_ms;
+    while ((wait = OtaDownloadRetry::waitStep(network.isConnected(), broke_ms, millis(), retry,
+                                              ota_um_started_ms, OTA_UM_DEADLINE_MS)) ==
+           OtaDownloadRetry::Wait::Wait) {
+      network.maintain(millis(), ota_um_power_save);
+      if ((uint32_t)(millis() - last_note) >= 10000) {
+        last_note = millis();
+        Serial.printf("OTA: waiting %lu s, %s %s\n", (unsigned long)((last_note - broke_ms) / 1000),
+                      network.mediumName(), network.isConnected() ? "up" : "down");
+      }
+      delay(250);
+    }
+    if (wait == OtaDownloadRetry::Wait::GiveUp) {
+      const size_t len = strlen(reply);
+      if (retry > OtaDownloadRetry::kMaxRetries) {
+        snprintf(reply + len, 160 - len, "; %u retries", OtaDownloadRetry::kMaxRetries);
+      } else {
+        snprintf(reply + len, 160 - len, "; %s %s at the deadline", network.mediumName(),
+                 network.isConnected() ? "up" : "down");
+      }
+      return fail();
+    }
   }
-  ota_http.end();
   uint8_t digest[32];
   mbedtls_sha256_finish(&sha, digest);
   mbedtls_sha256_free(&sha);
-  if (!io_ok || written != total) {
-    Update.abort(); inhibit_sleep = false;
-    snprintf(reply, 160, "ERR: image short: %d of %d bytes", written, total);
-    Serial.print("OTA: FAILED - "); Serial.println(reply);
-    return false;
-  }
   if (!otaImageHashOk(digest, manifest_sha)) {
     Update.abort(); inhibit_sleep = false;
     strcpy(reply, "ERR: image hash does not match the signed manifest - slot discarded");
