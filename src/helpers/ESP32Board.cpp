@@ -250,7 +250,10 @@ void ESP32Board::enterDeepSleep(uint32_t secs) {
     rtc_gpio_hold_en((gpio_num_t)P_LORA_NSS);
   } else {
     gpio_hold_en((gpio_num_t)P_LORA_NSS);
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
+    // A chip that holds a single pad in deep sleep (the ESP32-P4, IDF 5) has no such call.
     gpio_deep_sleep_hold_en();
+#endif
   }
 #endif
 #endif
