@@ -377,7 +377,7 @@ default; the mesh is untouched. Every command, switch and what consumers see:
 
 | Command | Purpose |
 |---------|---------|
-| `get/set wifi.ssid <ssid>` | Up to 31 characters |
+| `get/set wifi.ssid <ssid>` | Up to 31 bytes, one less than Wi-Fi's 32: the name is a fixed 32-byte field with its terminator in the saved settings. A letter like å, ä or ö takes 2 bytes. The name is stored as sent; `set` warns when it is not valid UTF-8 (sent from a Latin-1 terminal, say), since a network named on a phone is UTF-8 and would not match. When no access point has the name as stored, the node also tries it in the other encoding (Latin-1 as UTF-8, or the reverse) and `get wifi.status` then ends `, as wifi.ssid in UTF-8`; the stored name is left as it is. `get` adds the bytes in hex when the name holds anything outside printable ASCII or ends in a space: `> Hästskon (hex 48 c3 a4 73 74 73 6b 6f 6e)` |
 | `get/set wifi.pwd <password>` | Up to 63 characters; `get` shows it on serial only. `set wifi.pwd ` (trailing space) for an open network |
 | `get/set wifi.powersave none\|min\|max` | Default `none` |
 | `get/set wifi.txpower default\|2..20` | WiFi TX power cap in whole dBm; `default` follows the build's `MQTT_WIFI_TX_POWER`. Applies at once and on every WiFi start, including the setup AP. Replies show what the radio actually applied, which the chip rounds to its own steps |

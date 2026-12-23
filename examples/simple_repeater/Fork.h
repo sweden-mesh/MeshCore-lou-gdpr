@@ -17,6 +17,7 @@
 #endif
 #ifdef WITH_MQTT_BRIDGE
   #include <helpers/OtaAutoLogic.h>
+  #include <helpers/OtaMirror.h>
 #endif
 #ifdef WITH_MQTT_COMMAND
   #ifdef WITH_MQTT_BRIDGE
@@ -95,9 +96,12 @@ class Fork {
 #ifdef FORK_MESH_CLOCK
   uint16_t _clock_taken = 0;                   // times the owner's mesh clock set this one
   uint8_t _clock_from[4] = {0};
+  MeshClockBack _clock_back = {};              // ... and set it back
 
   bool commandKey(uint8_t key[PUB_KEY_SIZE]);
-  uint16_t meshClockTagOf(const uint8_t* command_key, const uint8_t* node_key, uint32_t timestamp);
+  bool clockFromServer();
+  uint16_t meshClockTagOf(const uint8_t* command_key, const uint8_t* node_key, uint32_t timestamp,
+                          bool ntp = false);
 #endif
 #ifndef WITH_MQTT_BRIDGE
   UpkeepWatch _watch;                          // the Observer has its own, radio.watchdog
@@ -143,9 +147,11 @@ class Fork {
   bool _ota_um_alert = false;          // ... and the mesh alert for it waits for the bridge
   bool _ota_um_holds_auto = false;     // ... and it was a failure (otaUmResultHoldsAuto)
   unsigned long _ota_um_next = 0;
+  char _ota_mirror[OTA_MIRROR_MAX + 1] = {0};   // `set ota.mirror`, "" for none
 
   void otaBegin();
   void otaSave();
+  void otaMirrorLoad();
   // After the features have read their settings: a feature the image before this one did
   // not have is switched off, once (helpers/ForkArrival.h).
   void settleArrival();

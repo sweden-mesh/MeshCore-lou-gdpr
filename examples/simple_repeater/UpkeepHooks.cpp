@@ -109,7 +109,8 @@ mesh::Packet* Fork::stampAdvert(mesh::Packet* pkt) {
   uint8_t cmd_key[PUB_KEY_SIZE];
   if (_upkeep.clock_mesh && meshClockOffers(stamp) && commandKey(cmd_key)) {
     uint8_t tagged_data[MAX_ADVERT_DATA_SIZE];
-    size_t n = meshClockAddTag(app_data, app_len, meshClockTagOf(cmd_key, _mesh.self_id.pub_key, stamp),
+    const bool ntp = meshClockNtpAdvert(clockFromServer(), stamp, clock);
+    size_t n = meshClockAddTag(app_data, app_len, meshClockTagOf(cmd_key, _mesh.self_id.pub_key, stamp, ntp),
                                tagged_data, sizeof(tagged_data));
     if (n > 0) {
       memcpy(app_data, tagged_data, n);
@@ -145,26 +146,41 @@ bool Fork::commandKey(uint8_t key[PUB_KEY_SIZE]) {
   return strlen(hex) == PUB_KEY_SIZE * 2 && mesh::Utils::fromHex(key, PUB_KEY_SIZE, hex);
 }
 
-uint16_t Fork::meshClockTagOf(const uint8_t* command_key, const uint8_t* node_key, uint32_t timestamp) {
-  uint8_t msg[MESH_CLOCK_TAG_INPUT], hash[2];
-  mesh::Utils::sha256(hash, sizeof(hash), msg, (int)meshClockTagInput(command_key, node_key, timestamp, msg));
+bool Fork::clockFromServer() {
+#ifdef WITH_MQTT_BRIDGE
+  return _mesh.bridge != NULL && _mesh.bridge->clockFromServer();
+#else
+  return false;
+#endif
+}
+
+uint16_t Fork::meshClockTagOf(const uint8_t* command_key, const uint8_t* node_key, uint32_t timestamp, bool ntp) {
+  uint8_t msg[MESH_CLOCK_TAG_MAX], hash[2];
+  mesh::Utils::sha256(hash, sizeof(hash), msg, (int)meshClockTagInput(command_key, node_key, timestamp, msg, ntp));
   return (uint16_t)(hash[0] | (hash[1] << 8));
 }
 
 // An advert heard, its signature checked (Mesh::onAdvertRecv): one of the owner's nodes with a
-// set clock gives this node its time. An Observer image keeps to its time server once it has one.
+// set clock gives this node its time, and one whose time is from a server may set it back. An
+// Observer image keeps to its time server once it has one.
 void Fork::onAdvert(const mesh::Identity& id, uint32_t timestamp, const uint8_t* app_data, size_t len) {
   if (!_upkeep.clock_mesh || len < 3 || (app_data[0] & ADV_FEAT1_MASK) == 0 || id.matches(_mesh.self_id)) return;
   const uint32_t clock = _mesh.getRTCClock()->getCurrentTime();
-  const uint32_t take = meshClockTake(clock, timestamp, rtcBuildDayEpoch(__DATE__));
+  const uint32_t now_ms = _mesh._ms->getMillis();
+  const uint32_t take = meshClockTake(clock, timestamp, rtcBuildDayEpoch(__DATE__),
+                                      meshClockBackDue(&_clock_back, now_ms));
   if (take == 0 || (FORK_UPLINK && clock >= MESH_CLOCK_FLOOR)) return;
   uint8_t cmd_key[PUB_KEY_SIZE];
   if (!commandKey(cmd_key)) return;
   const size_t at = 1 + ((app_data[0] & ADV_LATLON_MASK) ? 8 : 0);
   if (at + 2 > len) return;
   const uint16_t tag = (uint16_t)(app_data[at] | (app_data[at + 1] << 8));
-  if (tag != meshClockTagOf(cmd_key, id.pub_key, timestamp)) return;
+  const bool back = take < clock;
+  if (!meshClockTagAccepted(tag, meshClockTagOf(cmd_key, id.pub_key, timestamp),
+                            meshClockTagOf(cmd_key, id.pub_key, timestamp, true),
+                            meshClockNeedsServer(clock, take))) return;
   _mesh.getRTCClock()->setCurrentTime(take);
+  if (back) meshClockBackTaken(&_clock_back, now_ms);
   _clock_taken++;
   memcpy(_clock_from, id.pub_key, sizeof(_clock_from));
   MESH_DEBUG_PRINTLN("upkeep: clock %u -> %u from the owner's %02X%02X%02X%02X", clock, take,
@@ -299,7 +315,8 @@ bool Fork::handleUpkeepCommand(char* command, char* reply) {
 
 #ifdef FORK_MESH_CLOCK
   if (strcmp(command, "get clock.mesh") == 0) {
-    int n = sprintf(reply, "> %s, %u times", _upkeep.clock_mesh ? "on" : "off", (unsigned)_clock_taken);
+    int n = sprintf(reply, "> %s, %u times, %u back", _upkeep.clock_mesh ? "on" : "off", (unsigned)_clock_taken,
+                    (unsigned)_clock_back.times);
     if (_clock_taken) sprintf(&reply[n], ", last from %02X%02X%02X%02X", _clock_from[0], _clock_from[1],
                               _clock_from[2], _clock_from[3]);
     return true;

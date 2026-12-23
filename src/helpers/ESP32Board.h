@@ -184,6 +184,8 @@ public:
   // What the last update mode left (OtaUpdateMode.h), until it is cleared.
   bool otaUpdateModeResult(OtaUmResult* out);
   void otaUpdateModeResultClear();
+  // `set ota.mirror` (OtaMirror.h): asked only after the channel's fetch fails; "" for none.
+  void otaSetMirror(const char* base);
   // The update-mode boot: the network link, the fetch, a restart. Never returns.
   void otaUpdateModeRun(uint8_t channel, uint8_t counter, const char* wifi_ssid,
                         const char* wifi_password, uint8_t wifi_tx_power, uint8_t wifi_power_save,

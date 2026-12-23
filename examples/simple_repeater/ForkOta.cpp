@@ -15,6 +15,7 @@
 
 #define OTA_SETTINGS_FILE        "/ota"
 #define OTA_LEGACY_SETTINGS_FILE "/mqttcontrol"
+#define OTA_MIRROR_FILE          "/otamirror"   // its own file: an image without it never reads it
 
 // Same shape as AutoReply's: the filesystem call differs per platform, and each
 // feature keeps its own copy rather than adding a shared header upstream edits.
@@ -58,6 +59,7 @@ void Fork::otaBegin() {
     n = stagedLoad(_mesh._fs, OTA_LEGACY_SETTINGS_FILE, buf, sizeof(buf), NULL, false);
     otaAutoDecodeLegacy(buf, n, &_ota_auto, &_ota_check_hours);
   }
+  otaMirrorLoad();
 #if defined(ESP_PLATFORM) && defined(OTA_MANIFEST_BASE)
   OtaUmResult result;
   if (board.otaUpdateModeResult(&result)) {
@@ -67,6 +69,17 @@ void Fork::otaBegin() {
     _ota_um_unread = _ota_um_alert = true;
     _ota_um_holds_auto = otaUmResultHoldsAuto(result);
   }
+#endif
+}
+
+// The mirror, from its file into the board; one that no longer passes otaMirrorValid is none.
+// Also run by the update-mode boot, which comes before otaBegin().
+void Fork::otaMirrorLoad() {
+  const size_t n = stagedLoad(_mesh._fs, OTA_MIRROR_FILE, (uint8_t *)_ota_mirror, OTA_MIRROR_MAX);
+  _ota_mirror[n] = 0;
+  if (!otaMirrorValid(_ota_mirror)) _ota_mirror[0] = 0;
+#if defined(ESP_PLATFORM) && defined(OTA_MANIFEST_BASE)
+  board.otaSetMirror(_ota_mirror);
 #endif
 }
 
@@ -126,6 +139,7 @@ void Fork::otaUpdateModeBoot() {
   uint8_t channel, counter;
   if (!board.otaUpdateModeTake(&channel, &counter)) return;
   arrival_fs = _mesh._fs;
+  otaMirrorLoad();
   const MQTTPrefs* obs = _mesh._cli.getObserverPrefs();
   board.otaUpdateModeRun(channel, counter, obs->wifi_ssid, obs->wifi_password, obs->wifi_tx_power,
                          obs->wifi_power_save, _mesh.getFirmwareVer());
@@ -162,12 +176,14 @@ bool Fork::handleOtaCommand(char* command, char* reply) {
     } else {
       strcpy(last, _ota_last_result[0] ? _ota_last_result : "(none yet)");
     }
+    // The channel the next check reads (`ota branch`), not the one compiled in.
     snprintf(reply, 160, "> channel %s, auto %s/%uh, last check %s, next %s",
-            OTA_MANIFEST_BASE, _ota_auto ? "on" : "off", (unsigned)_ota_check_hours,
+            ota_resolve_base(_mesh._prefs.ota_channel), _ota_auto ? "on" : "off", (unsigned)_ota_check_hours,
             last, _ota_auto_start_at ? "scheduled" : "-");
 #else
     strcpy(reply, "> no channel in this build (built without build.sh)");
 #endif
+    if (_ota_mirror[0]) snprintf(reply + strlen(reply), 160 - strlen(reply), ", mirror %s", _ota_mirror);
     return true;
   }
   if (memcmp(command, "set ota.auto ", 13) == 0) {
@@ -190,6 +206,30 @@ bool Fork::handleOtaCommand(char* command, char* reply) {
     _ota_check_hours = (uint8_t)hours;
     otaSave();
     sprintf(reply, "OK - checked every %d h", hours);
+    return true;
+  }
+  if (memcmp(command, "set ota.mirror ", 15) == 0) {
+    const char* url = &command[15];
+    if (strcmp(url, "off") == 0) {
+      _ota_mirror[0] = 0;
+      stagedErase(_mesh._fs, OTA_MIRROR_FILE);
+      strcpy(reply, "OK - no mirror: updates come from the channel only");
+    } else if (!otaMirrorValid(url)) {
+      sprintf(reply, "Err - use: set ota.mirror http(s)://<host>[/path] (up to %d chars, no ? # or space) | off",
+              OTA_MIRROR_MAX);
+      return true;
+    } else {
+      strcpy(_ota_mirror, url);
+      stagedSave(_mesh._fs, OTA_MIRROR_FILE, (const uint8_t *)_ota_mirror, strlen(_ota_mirror));
+      strcpy(reply, "OK - mirror set, asked only when the channel fails; signed builds newer than this one only");
+    }
+#if defined(ESP_PLATFORM) && defined(OTA_MANIFEST_BASE)
+    board.otaSetMirror(_ota_mirror);
+#endif
+    return true;
+  }
+  if (strcmp(command, "get ota.mirror") == 0) {
+    sprintf(reply, "> %s", _ota_mirror[0] ? _ota_mirror : "off");
     return true;
   }
   if (strcmp(command, "get ota.auto") == 0) {

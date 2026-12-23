@@ -76,6 +76,8 @@ class NetworkLink {
 #endif
 
   virtual bool isConnected() const = 0;
+  // Joined under the stored Wi-Fi name's twin (WifiSsidTwin.h): the twin's encoding, else nullptr.
+  virtual const char* joinedAsTwin() const { return nullptr; }
   virtual IPAddress localIP() const = 0;
   virtual IPAddress gatewayIP() const = 0;
   virtual int rssi() const = 0;  // INT_MIN when the selected medium has no RSSI.

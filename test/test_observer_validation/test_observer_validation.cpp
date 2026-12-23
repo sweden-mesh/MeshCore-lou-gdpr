@@ -141,6 +141,67 @@ TEST(AssignedPresetSlot, FindsDuplicatesOutsideTheTargetSlot) {
   EXPECT_EQ(-1, mqttAssignedPresetSlot(presets, nullptr, 0));
 }
 
+// ---- Wi-Fi name: UTF-8 check and the hex read-back ------------------------
+
+TEST(WifiSsid, ValidUtf8AcceptsAsciiAndSwedish) {
+  EXPECT_TRUE(wifiSsidValidUtf8(""));
+  EXPECT_TRUE(wifiSsidValidUtf8("Liljeholmen"));
+  EXPECT_TRUE(wifiSsidValidUtf8("H\xc3\xa4stskon"));   // "Hästskon" in UTF-8
+}
+
+TEST(WifiSsid, ValidUtf8RejectsLatin1AndBrokenSequences) {
+  EXPECT_FALSE(wifiSsidValidUtf8("H\xe4stskon"));   // "Hästskon" in Latin-1
+  EXPECT_FALSE(wifiSsidValidUtf8("ab\xc3"));        // cut mid-letter at the end
+  EXPECT_FALSE(wifiSsidValidUtf8("\xa4"));          // a lone continuation byte
+  EXPECT_FALSE(wifiSsidValidUtf8(nullptr));
+}
+
+TEST(WifiSsid, NeedsHexOnlyForWhatATerminalCanHide) {
+  EXPECT_FALSE(wifiSsidNeedsHex(""));
+  EXPECT_FALSE(wifiSsidNeedsHex(nullptr));
+  EXPECT_FALSE(wifiSsidNeedsHex("My Wifi"));
+  EXPECT_FALSE(wifiSsidNeedsHex("~ !"));            // printable ASCII edges
+  EXPECT_TRUE(wifiSsidNeedsHex("H\xc3\xa4stskon"));
+  EXPECT_TRUE(wifiSsidNeedsHex("MyWifi "));
+  EXPECT_TRUE(wifiSsidNeedsHex("a\tb"));
+  EXPECT_TRUE(wifiSsidNeedsHex("a\x7f"));
+}
+
+TEST(WifiSsid, ReplyPlainWhenAscii) {
+  char out[160];
+  wifiSsidFormatReply("Liljeholmen", out, sizeof(out));
+  EXPECT_STREQ("> Liljeholmen", out);
+  wifiSsidFormatReply("", out, sizeof(out));
+  EXPECT_STREQ("> ", out);
+}
+
+TEST(WifiSsid, ReplyAddsHexForNonAsciiAndTrailingSpace) {
+  char out[160];
+  wifiSsidFormatReply("a\xc3\xa4", out, sizeof(out));
+  EXPECT_STREQ("> a\xc3\xa4 (hex 61 c3 a4)", out);
+  wifiSsidFormatReply("ab ", out, sizeof(out));
+  EXPECT_STREQ("> ab  (hex 61 62 20)", out);
+}
+
+TEST(WifiSsid, LongestNameWithHexFitsTheConsoleReply) {
+  std::string name(31, '\xe4');
+  char out[160];
+  wifiSsidFormatReply(name.c_str(), out, sizeof(out));
+  EXPECT_EQ(132u, strlen(out));
+  EXPECT_EQ(')', out[131]);
+}
+
+TEST(WifiSsid, ReplyTruncatesWithoutOverrun) {
+  char out[16];
+  memset(out, 'Z', sizeof(out));
+  wifiSsidFormatReply("\xc3\xa4\xc3\xa4\xc3\xa4", out, 12);
+  EXPECT_EQ(11u, strlen(out));
+  EXPECT_EQ('Z', out[12]);
+  wifiSsidFormatReply("x", nullptr, 0);
+  wifiSsidFormatReply("x", out, 0);
+  EXPECT_EQ('>', out[0]);
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

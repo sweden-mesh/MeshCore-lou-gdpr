@@ -547,10 +547,15 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
 #endif
     }
   } else if (memcmp(config, "wifi.ssid ", 10) == 0) {
-    if (valueTooLong(&config[10], sizeof(_mqtt_prefs.wifi_ssid), reply, "wifi.ssid")) return true;
+    if (!mqttValueFits(&config[10], sizeof(_mqtt_prefs.wifi_ssid))) {
+      snprintf(reply, 160, "Error: wifi.ssid too long (max %u bytes, one less than Wi-Fi's 32; "
+               "a non-ASCII letter takes 2 or more)", (unsigned)(sizeof(_mqtt_prefs.wifi_ssid) - 1));
+      return true;
+    }
     StrHelper::strncpy(_mqtt_prefs.wifi_ssid, &config[10], sizeof(_mqtt_prefs.wifi_ssid));
     if (!persistObserverPrefs(reply)) return true;
-    strcpy(reply, "OK");
+    strcpy(reply, wifiSsidValidUtf8(_mqtt_prefs.wifi_ssid) ? "OK"
+           : "OK - but not valid UTF-8, so it may not match the Wi-Fi name; see 'get wifi.ssid'");
   } else if (memcmp(config, "wifi.pwd ", 9) == 0) {
     if (valueTooLong(&config[9], sizeof(_mqtt_prefs.wifi_password), reply, "wifi.pwd")) return true;
     StrHelper::strncpy(_mqtt_prefs.wifi_password, &config[9], sizeof(_mqtt_prefs.wifi_password));
@@ -1268,7 +1273,7 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
       snprintf(reply, 160, "??: %s", config);
     }
   } else if (memcmp(config, "wifi.ssid", 9) == 0) {
-    sprintf(reply, "> %s", _mqtt_prefs.wifi_ssid);
+    wifiSsidFormatReply(_mqtt_prefs.wifi_ssid, reply, 160);
   } else if (memcmp(config, "wifi.pwd", 8) == 0) {
     // Serial only (WiFi creds grant LAN access); remote sees set/unset.
     if (sender_timestamp == 0) {
@@ -1299,6 +1304,10 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
       if (wifi_alias) {
         snprintf(reply, 160, "> %s, IP: %s, RSSI: %d dBm",
                  network.statusName(), network.localIP().toString().c_str(), signal);
+        if (network.joinedAsTwin()) {
+          const size_t len = strlen(reply);
+          snprintf(reply + len, 160 - len, ", as wifi.ssid in %s", network.joinedAsTwin());
+        }
       } else if (signal == INT_MIN) {
         snprintf(reply, 160, "> %s: connected, IP: %s", network.mediumName(),
                  network.localIP().toString().c_str());

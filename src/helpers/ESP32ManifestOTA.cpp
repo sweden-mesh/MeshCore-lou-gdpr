@@ -36,6 +36,7 @@
 #include "OtaCheckPolicy.h"
 #include "OtaDownloadRetry.h"
 #include <helpers/OtaUpdateMode.h>
+#include <helpers/OtaMirror.h>
 #include "bridges/MQTTBridge.h"
 #include <atomic>
 
@@ -70,6 +71,16 @@ static void ota_check_entry(void*) {
   portEXIT_CRITICAL(&ota_check_mux);
   if (report) Serial.printf("  -> %s\n", reply);
   vTaskDelete(nullptr);
+}
+
+// `set ota.mirror`, copied in by the loop task and out by the fetch's task (OtaMirror.h).
+static char ota_mirror[OTA_MIRROR_MAX + 1];
+
+void ESP32Board::otaSetMirror(const char* base) {
+  portENTER_CRITICAL(&ota_check_mux);
+  strncpy(ota_mirror, base, OTA_MIRROR_MAX);
+  ota_mirror[OTA_MIRROR_MAX] = 0;
+  portEXIT_CRITICAL(&ota_check_mux);
 }
 
 // Internal RAM before each step that needs a large piece of it (a task stack, a TLS
@@ -114,8 +125,22 @@ void ESP32Board::otaRebootIntoUpdateMode(uint8_t channel) {
   esp_restart();
 }
 
+static void ota_um_saveResult(const OtaUmResult& r);
+
 bool ESP32Board::otaUpdateModeTake(uint8_t* channel, uint8_t* counter) {
-  return otaUmTriggerTake(&ota_um_trigger, esp_reset_reason() == ESP_RST_SW, channel, counter);
+  const esp_reset_reason_t why = esp_reset_reason();
+  const bool crash = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT ||
+                     why == ESP_RST_WDT;
+  uint8_t crashed = 0;
+  if (otaUmTriggerCrashed(&ota_um_trigger, crash, &crashed)) {
+    OtaUmResult r = {};
+    r.outcome = OTA_UM_FAILED;
+    r.counter = crashed;
+    snprintf(r.detail, sizeof(r.detail), "it crashed (%s reset), no image taken",
+             why == ESP_RST_PANIC ? "panic" : "watchdog");
+    ota_um_saveResult(r);
+  }
+  return otaUmTriggerTake(&ota_um_trigger, why == ESP_RST_SW, channel, counter);
 }
 
 // The result outlives a power cut, unlike the trigger: NVS, one blob, read by the normal
@@ -244,6 +269,7 @@ void ESP32Board::otaUpdateModeRun(uint8_t channel, uint8_t counter, const char* 
   strncpy(result.tried, ota_progress.tried, sizeof(result.tried) - 1);
   strncpy(result.detail, task.reply, sizeof(result.detail) - 1);
   ota_um_saveResult(result);
+  otaUmTriggerEnd(&ota_um_trigger);
   Serial.printf("OTA: update mode #%u ends (%u) after %lu ms, lowest heap %lu B: %s\n", counter,
                 outcome, (unsigned long)result.elapsed_ms,
                 (unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), task.reply);
@@ -504,6 +530,209 @@ bool ESP32Board::otaFromManifest(const char* manifest_base, const char* current_
   return args.result;
 }
 
+// One GET of a manifest into `doc`, over TLS for https and plain for http (a mirror): the
+// signatures checked after it decide what is taken, not the pipe. False with the reason and
+// the host in reply.
+static bool ota_readManifest(const char* url, WiFiClientSecure& tls, WiFiClient& plain,
+                             JsonDocument& doc, bool dry_run, char* reply) {
+  char host[48];
+  otaUrlHost(url, host, sizeof(host));
+  HTTPClient http;
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(otaUrlIsHttps(url) ? static_cast<WiFiClient&>(tls) : plain, url)) {
+    snprintf(reply, 160, "ERR: manifest connect failed (%s)", host);
+    return false;
+  }
+
+  if (!dry_run) { Serial.print("OTA: checking manifest "); Serial.println(url); }
+
+  // Force HTTP/1.0: a CDN (e.g. Cloudflare) answers HTTP/1.1 with chunked encoding
+  // and no Content-Length; the raw chunked stream corrupts the parse. HTTP/1.0
+  // yields a Connection: close, unframed body.
+  http.useHTTP10(true);
+  http.setTimeout(20000);
+  ota_heapNote("the manifest handshake");
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    snprintf(reply, 160, "ERR: manifest HTTP %d (%s)", code, host);
+    http.end();
+    return false;
+  }
+
+  auto* stream = http.getStreamPtr();  // NetworkClient on Arduino 3, WiFiClient on 2
+  if (!stream) {
+    http.end();
+    snprintf(reply, 160, "ERR: manifest connect failed (%s)", host);
+    return false;
+  }
+  stream->setTimeout(20000);  // readBytes honours this, so a slow TLS link != EOF
+
+  DeserializationError err = deserializeJson(doc, *stream);
+  http.end();
+  if (err) {
+    snprintf(reply, 160, "ERR: manifest parse (%s, %s)", err.c_str(), host);
+    return false;
+  }
+  return true;
+}
+
+// What one download of the image came to: in the slot and matching the signed hash, not
+// fetched (another host may still serve it), or refused whoever serves it.
+enum OtaImageFetch { OTA_IMAGE_WRITTEN, OTA_IMAGE_UNREACHED, OTA_IMAGE_REFUSED };
+
+// The image is streamed through SHA-256 into the inactive slot by hand rather than
+// through HTTPUpdate, which checks the transfer and not the content: the hash the
+// signed manifest names must match what was written before the slot is made
+// bootable, and a mismatch aborts the slot untouched (Update.abort()).
+// In update mode a transfer that breaks is taken up again (OtaDownloadRetry.h, L24-61):
+// the fetch waits for the link and asks for the rest; the hash still covers every byte.
+static OtaImageFetch ota_writeImage(const char* url, WiFiClientSecure& tls, WiFiClient& plain,
+                                    const char* manifest_sha, char* reply) {
+  char host[48];
+  otaUrlHost(url, host, sizeof(host));
+  Serial.print("OTA: downloading "); Serial.println(url);
+  WiFiClient& client = otaUrlIsHttps(url) ? static_cast<WiFiClient&>(tls) : plain;
+  HTTPClient ota_http;
+  ota_http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // GitHub's releases/latest/download redirects
+  ota_http.setTimeout(30000);   // a cold CDN/GitHub fetch of the .bin can take longer than 20 s
+  static const char* kImageHeaders[] = { "Content-Range" };
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  mbedtls_sha256_starts(&sha, 0);
+  static uint8_t chunk[1024];
+  int total = 0, written = 0, decile = -1;
+  uint8_t retry = 0;
+  bool begun = false;   // Update.begin() done: the slot is being written
+  auto fail = [&](OtaImageFetch why) {
+    ota_http.end();
+    client.stop();
+    if (begun) Update.abort();
+    mbedtls_sha256_free(&sha);
+    Serial.print("OTA: FAILED - "); Serial.println(reply);
+    return why;
+  };
+  for (;;) {
+    if (!ota_http.begin(client, url)) {
+      snprintf(reply, 160, "ERR: image connect failed (%s)", host);
+      return fail(OTA_IMAGE_UNREACHED);
+    }
+    ota_http.collectHeaders(kImageHeaders, 1);
+    if (written > 0) {
+      char range[32];
+      snprintf(range, sizeof(range), "bytes=%d-", written);
+      ota_http.addHeader("Range", range);
+    }
+    if (!begun) ota_heapNote("the image handshake");
+    const int img_code = ota_http.GET();
+    bool broken = OtaDownloadRetry::retryable(img_code);
+    int skip = 0;
+    if (!broken && !begun) {
+      if (img_code != HTTP_CODE_OK) {
+        snprintf(reply, 160, "ERR: image HTTP %d (%s)", img_code, host);
+        return fail(OTA_IMAGE_UNREACHED);
+      }
+      total = ota_http.getSize();
+      if (total <= 0) {
+        snprintf(reply, 160, "ERR: image has no length (%s)", host);
+        return fail(OTA_IMAGE_UNREACHED);
+      }
+      if (!Update.begin((size_t)total, U_FLASH)) {
+        snprintf(reply, 160, "ERR: no room for %d bytes: %s", total, Update.errorString());
+        return fail(OTA_IMAGE_REFUSED);
+      }
+      begun = true;
+    } else if (!broken) {
+      switch (OtaDownloadRetry::resumeHow(img_code, ota_http.header("Content-Range").c_str(),
+                                          ota_http.getSize(), written, total)) {
+        case OtaDownloadRetry::Resume::Range:
+          Serial.printf("OTA: resuming at %d of %d bytes\n", written, total);
+          break;
+        case OtaDownloadRetry::Resume::Skip:
+          Serial.printf("OTA: no Range from the server; skipping %d bytes\n", written);
+          skip = written;
+          break;
+        default:
+          snprintf(reply, 160, "ERR: image HTTP %d on resuming at %d of %d bytes (%s)", img_code,
+                   written, total, host);
+          return fail(OTA_IMAGE_UNREACHED);
+      }
+    }
+    if (!broken) {
+      WiFiClient* img = ota_http.getStreamPtr();
+      uint32_t last_byte = millis();
+      while (written < total) {
+        size_t avail = img->available();
+        if (avail == 0) {
+          if (!ota_http.connected() ||
+              (uint32_t)(millis() - last_byte) >= OtaDownloadRetry::kStallMs) break;
+          delay(1);
+          continue;
+        }
+        size_t want = avail > sizeof(chunk) ? sizeof(chunk) : avail;
+        if (skip > 0 && want > (size_t)skip) want = (size_t)skip;
+        int n = img->readBytes(chunk, want);
+        if (n <= 0) break;
+        last_byte = millis();
+        if (skip > 0) { skip -= n; continue; }
+        mbedtls_sha256_update(&sha, chunk, (size_t)n);
+        if (Update.write(chunk, (size_t)n) != (size_t)n) {
+          snprintf(reply, 160, "ERR: image write failed at %d of %d bytes: %s", written, total,
+                   Update.errorString());
+          return fail(OTA_IMAGE_REFUSED);
+        }
+        written += n;
+        int d = (int)((int64_t)written * 10 / total);
+        if (d != decile) { decile = d; Serial.printf("OTA: %d%%\n", d * 10); }
+      }
+      broken = written < total;
+    }
+    ota_http.end();
+    client.stop();
+    if (!broken) break;
+    if (begun) snprintf(reply, 160, "ERR: image short: %d of %d bytes (%s)", written, total, host);
+    else       snprintf(reply, 160, "ERR: image HTTP %d (%s)", img_code, host);
+    if (!ota_update_mode) return fail(OTA_IMAGE_UNREACHED);   // the mesh loop waits on this fetch: no wait here
+    retry++;
+    NetworkLink& network = activeNetworkLink();
+    Serial.printf("OTA: transfer broke (%s); retry %u of %u when %s is up\n", reply, retry,
+                  OtaDownloadRetry::kMaxRetries, network.mediumName());
+    const uint32_t broke_ms = millis();
+    OtaDownloadRetry::Wait wait;
+    uint32_t last_note = broke_ms;
+    while ((wait = OtaDownloadRetry::waitStep(network.isConnected(), broke_ms, millis(), retry,
+                                              ota_um_started_ms, OTA_UM_DEADLINE_MS)) ==
+           OtaDownloadRetry::Wait::Wait) {
+      network.maintain(millis(), ota_um_power_save);
+      if ((uint32_t)(millis() - last_note) >= 10000) {
+        last_note = millis();
+        Serial.printf("OTA: waiting %lu s, %s %s\n", (unsigned long)((last_note - broke_ms) / 1000),
+                      network.mediumName(), network.isConnected() ? "up" : "down");
+      }
+      delay(250);
+    }
+    if (wait == OtaDownloadRetry::Wait::GiveUp) {
+      const size_t len = strlen(reply);
+      if (retry > OtaDownloadRetry::kMaxRetries) {
+        snprintf(reply + len, 160 - len, "; %u retries", OtaDownloadRetry::kMaxRetries);
+      } else {
+        snprintf(reply + len, 160 - len, "; %s %s at the deadline", network.mediumName(),
+                 network.isConnected() ? "up" : "down");
+      }
+      return fail(OTA_IMAGE_UNREACHED);
+    }
+  }
+  uint8_t digest[32];
+  mbedtls_sha256_finish(&sha, digest);
+  mbedtls_sha256_free(&sha);
+  if (!otaImageHashOk(digest, manifest_sha)) {
+    Update.abort();
+    strcpy(reply, "ERR: image hash does not match the signed manifest - slot discarded");
+    Serial.print("OTA: FAILED - "); Serial.println(reply);
+    return OTA_IMAGE_REFUSED;
+  }
+  return OTA_IMAGE_WRITTEN;
+}
+
 // The fork's note of what this image was, for the image it is about to become
 // (examples/simple_repeater/ForkOta.cpp). Weak: only the repeater defines it.
 extern "C" void forkOtaAccepted(const char* version) __attribute__((weak));
@@ -537,11 +766,16 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   }
 
   // --- Fetch this variant's slim manifest ----------------------------------
-  // <OTA_MANIFEST_BASE>/<OTA_VARIANT>.json — a ~180 byte per-variant file, not the
-  // full config.json.
+  // <base>/<OTA_VARIANT>.json — a ~180 byte per-variant file, not the full config.json.
+  // The channel first; the mirror, when one is set, only once the channel's fetch failed
+  // (OtaMirror.h).
+  char mirror[OTA_MIRROR_MAX + 1];
+  portENTER_CRITICAL(&ota_check_mux);
+  memcpy(mirror, ota_mirror, sizeof(mirror));
+  portEXIT_CRITICAL(&ota_check_mux);
   char murl[200];
-  HTTPClient http;
-  WiFiClientSecure mclient;  // only used for the HTTPS (update) path
+  WiFiClientSecure mclient;  // the channel, and a mirror on https
+  WiFiClient mplain;         // a mirror on http
 
   // The manifest is signed (sig by the release key, checked below), so the pipe's
   // integrity no longer matters -- but the channel is GitHub's releases from ar-11,
@@ -555,43 +789,30 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   mclient.setCACertBundle(rootca_crt_bundle_start);
 #endif
   mclient.setTimeout(15000);
-  snprintf(murl, sizeof(murl), "%s/%s.json", manifest_base, OTA_VARIANT);
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  if (!http.begin(mclient, murl)) {
-    strcpy(reply, "ERR: manifest connect failed");
-    return false;
-  }
-
-  if (!dry_run) { Serial.print("OTA: checking manifest "); Serial.println(murl); }
-
-  // Force HTTP/1.0: a CDN (e.g. Cloudflare) answers HTTP/1.1 with chunked encoding
-  // and no Content-Length; the raw chunked stream corrupts the parse. HTTP/1.0
-  // yields a Connection: close, unframed body.
-  http.useHTTP10(true);
-  http.setTimeout(20000);
-  ota_heapNote("the manifest handshake");
-  int code = http.GET();
-  if (code != HTTP_CODE_OK) {
-    snprintf(reply, 160, "ERR: manifest HTTP %d", code);
-    ota_heapAppend(reply);
-    http.end();
-    return false;
-  }
-
-  auto* stream = http.getStreamPtr();  // NetworkClient on Arduino 3, WiFiClient on 2
-  if (!stream) {
-    http.end();
-    strcpy(reply, "ERR: manifest connect failed");
-    return false;
-  }
-  stream->setTimeout(20000);  // readBytes honours this, so a slow TLS link != EOF
 
   JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, *stream);
-  http.end();
-  if (err) {
-    snprintf(reply, 160, "ERR: manifest parse (%s)", err.c_str());
-    return false;
+  bool from_mirror = false;
+  char first[96] = {0};   // the channel's failure, for a report that names both hosts
+  for (int attempt = 0;; attempt++) {
+    const OtaSource source = otaSourceFor(attempt, mirror);
+    if (source == OTA_FROM_CHANNEL) snprintf(murl, sizeof(murl), "%s/%s.json", manifest_base, OTA_VARIANT);
+    else otaMirrorJoin(murl, sizeof(murl), mirror, OTA_VARIANT ".json");
+    if (ota_readManifest(murl, mclient, mplain, doc, dry_run, reply)) {
+      from_mirror = source == OTA_FROM_MIRROR;
+      break;
+    }
+    if (source == OTA_FROM_MIRROR) {
+      char second[96];
+      strncpy(second, reply, sizeof(second) - 1);
+      second[sizeof(second) - 1] = 0;
+      otaFallbackReport(reply, 160, first, second);
+    }
+    if (otaSourceFor(attempt + 1, mirror) == OTA_FROM_NONE) {
+      ota_heapAppend(reply);
+      return false;
+    }
+    strncpy(first, reply, sizeof(first) - 1);
+    Serial.printf("OTA: %s; trying the mirror\n", reply);
   }
 
   // Copy fields out before the document is reused/cleared.
@@ -695,6 +916,12 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   else                  snprintf(own_disp, sizeof(own_disp), "%s", cur_hash);
   const char* pc_note = partition_change ? " [partition change: cable flash]" : "";
 
+  if (from_mirror && !otaMirrorNewer(current_ver, avail_version)) {
+    snprintf(reply, 160, "%s: the mirror offers %s, not a later release; not taken",
+             dry_run ? "up to date" : "OK", avail_disp);
+    return false;
+  }
+
   // --- Report (dry run / `ota check`) --------------------------------------
   // Returns true iff an OTA-applicable update is available (not up-to-date and not
   // a partition-change build). `ota check` ignores the return and just shows the
@@ -729,10 +956,10 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
     return false;
   }
 
-  // --- Stream the .bin (the manifest's full URL) into the inactive OTA slot -
+  // --- Stream the .bin into the inactive OTA slot ---------------------------
+  // The manifest's full URL first, the same file under the mirror only once that failed.
   ota_progress.step = OTA_UM_STEP_DOWNLOAD;
   Serial.printf("OTA: update %s -> %s\n", own_disp, avail_disp);
-  Serial.print("OTA: downloading "); Serial.println(file_url);
   inhibit_sleep = true;  // keep awake through the flash
 
   WiFiClientSecure uclient;
@@ -742,152 +969,28 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   uclient.setCACertBundle(rootca_crt_bundle_start);
 #endif
   uclient.setTimeout(20000);
+  WiFiClient uplain;
 
-  // The image is streamed through SHA-256 into the inactive slot by hand rather than
-  // through HTTPUpdate, which checks the transfer and not the content: the hash the
-  // signed manifest names must match what was written before the slot is made
-  // bootable, and a mismatch aborts the slot untouched (Update.abort()).
-  // In update mode a transfer that breaks is taken up again (OtaDownloadRetry.h, L24-61):
-  // the fetch waits for the link and asks for the rest; the hash still covers every byte.
-  HTTPClient ota_http;
-  ota_http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // GitHub's releases/latest/download redirects
-  ota_http.setTimeout(30000);   // a cold CDN/GitHub fetch of the .bin can take longer than 20 s
-  static const char* kImageHeaders[] = { "Content-Range" };
-  mbedtls_sha256_context sha;
-  mbedtls_sha256_init(&sha);
-  mbedtls_sha256_starts(&sha, 0);
-  static uint8_t chunk[1024];
-  int total = 0, written = 0, decile = -1;
-  uint8_t retry = 0;
-  bool begun = false;   // Update.begin() done: the slot is being written
-  auto fail = [&]() {
-    ota_http.end();
-    uclient.stop();
-    if (begun) Update.abort();
-    mbedtls_sha256_free(&sha);
-    inhibit_sleep = false;
-    Serial.print("OTA: FAILED - "); Serial.println(reply);
-    return false;
-  };
-  for (;;) {
-    if (!ota_http.begin(uclient, file_url)) {
-      strcpy(reply, "ERR: image connect failed");
-      return fail();
+  char iurl[200];
+  for (int attempt = 0;; attempt++) {
+    const OtaSource source = otaSourceFor(attempt, mirror);
+    if (source == OTA_FROM_CHANNEL) snprintf(iurl, sizeof(iurl), "%s", file_url);
+    else otaMirrorJoin(iurl, sizeof(iurl), mirror, otaUrlFileName(file_url));
+    const OtaImageFetch got = ota_writeImage(iurl, uclient, uplain, manifest_sha, reply);
+    if (got == OTA_IMAGE_WRITTEN) break;
+    if (source == OTA_FROM_MIRROR) {
+      char second[96];
+      strncpy(second, reply, sizeof(second) - 1);
+      second[sizeof(second) - 1] = 0;
+      otaFallbackReport(reply, 160, first, second);
     }
-    ota_http.collectHeaders(kImageHeaders, 1);
-    if (written > 0) {
-      char range[32];
-      snprintf(range, sizeof(range), "bytes=%d-", written);
-      ota_http.addHeader("Range", range);
+    if (got == OTA_IMAGE_REFUSED || otaSourceFor(attempt + 1, mirror) == OTA_FROM_NONE) {
+      inhibit_sleep = false;
+      if (got == OTA_IMAGE_UNREACHED) ota_heapAppend(reply);
+      return false;
     }
-    if (!begun) ota_heapNote("the image handshake");
-    const int img_code = ota_http.GET();
-    bool broken = OtaDownloadRetry::retryable(img_code);
-    int skip = 0;
-    if (!broken && !begun) {
-      if (img_code != HTTP_CODE_OK) {
-        snprintf(reply, 160, "ERR: image HTTP %d", img_code);
-        ota_heapAppend(reply);
-        return fail();
-      }
-      total = ota_http.getSize();
-      if (total <= 0) {
-        strcpy(reply, "ERR: image has no length");
-        return fail();
-      }
-      if (!Update.begin((size_t)total, U_FLASH)) {
-        snprintf(reply, 160, "ERR: no room for %d bytes: %s", total, Update.errorString());
-        return fail();
-      }
-      begun = true;
-    } else if (!broken) {
-      switch (OtaDownloadRetry::resumeHow(img_code, ota_http.header("Content-Range").c_str(),
-                                          ota_http.getSize(), written, total)) {
-        case OtaDownloadRetry::Resume::Range:
-          Serial.printf("OTA: resuming at %d of %d bytes\n", written, total);
-          break;
-        case OtaDownloadRetry::Resume::Skip:
-          Serial.printf("OTA: no Range from the server; skipping %d bytes\n", written);
-          skip = written;
-          break;
-        default:
-          snprintf(reply, 160, "ERR: image HTTP %d on resuming at %d of %d bytes", img_code,
-                   written, total);
-          return fail();
-      }
-    }
-    if (!broken) {
-      WiFiClient* img = ota_http.getStreamPtr();
-      uint32_t last_byte = millis();
-      while (written < total) {
-        size_t avail = img->available();
-        if (avail == 0) {
-          if (!ota_http.connected() ||
-              (uint32_t)(millis() - last_byte) >= OtaDownloadRetry::kStallMs) break;
-          delay(1);
-          continue;
-        }
-        size_t want = avail > sizeof(chunk) ? sizeof(chunk) : avail;
-        if (skip > 0 && want > (size_t)skip) want = (size_t)skip;
-        int n = img->readBytes(chunk, want);
-        if (n <= 0) break;
-        last_byte = millis();
-        if (skip > 0) { skip -= n; continue; }
-        mbedtls_sha256_update(&sha, chunk, (size_t)n);
-        if (Update.write(chunk, (size_t)n) != (size_t)n) {
-          snprintf(reply, 160, "ERR: image write failed at %d of %d bytes: %s", written, total,
-                   Update.errorString());
-          return fail();
-        }
-        written += n;
-        int d = (int)((int64_t)written * 10 / total);
-        if (d != decile) { decile = d; Serial.printf("OTA: %d%%\n", d * 10); }
-      }
-      broken = written < total;
-    }
-    ota_http.end();
-    uclient.stop();
-    if (!broken) break;
-    if (begun) snprintf(reply, 160, "ERR: image short: %d of %d bytes", written, total);
-    else     { snprintf(reply, 160, "ERR: image HTTP %d", img_code); ota_heapAppend(reply); }
-    if (!ota_update_mode) return fail();   // the mesh loop waits on this fetch: no wait here
-    retry++;
-    NetworkLink& network = activeNetworkLink();
-    Serial.printf("OTA: transfer broke (%s); retry %u of %u when %s is up\n", reply, retry,
-                  OtaDownloadRetry::kMaxRetries, network.mediumName());
-    const uint32_t broke_ms = millis();
-    OtaDownloadRetry::Wait wait;
-    uint32_t last_note = broke_ms;
-    while ((wait = OtaDownloadRetry::waitStep(network.isConnected(), broke_ms, millis(), retry,
-                                              ota_um_started_ms, OTA_UM_DEADLINE_MS)) ==
-           OtaDownloadRetry::Wait::Wait) {
-      network.maintain(millis(), ota_um_power_save);
-      if ((uint32_t)(millis() - last_note) >= 10000) {
-        last_note = millis();
-        Serial.printf("OTA: waiting %lu s, %s %s\n", (unsigned long)((last_note - broke_ms) / 1000),
-                      network.mediumName(), network.isConnected() ? "up" : "down");
-      }
-      delay(250);
-    }
-    if (wait == OtaDownloadRetry::Wait::GiveUp) {
-      const size_t len = strlen(reply);
-      if (retry > OtaDownloadRetry::kMaxRetries) {
-        snprintf(reply + len, 160 - len, "; %u retries", OtaDownloadRetry::kMaxRetries);
-      } else {
-        snprintf(reply + len, 160 - len, "; %s %s at the deadline", network.mediumName(),
-                 network.isConnected() ? "up" : "down");
-      }
-      return fail();
-    }
-  }
-  uint8_t digest[32];
-  mbedtls_sha256_finish(&sha, digest);
-  mbedtls_sha256_free(&sha);
-  if (!otaImageHashOk(digest, manifest_sha)) {
-    Update.abort(); inhibit_sleep = false;
-    strcpy(reply, "ERR: image hash does not match the signed manifest - slot discarded");
-    Serial.print("OTA: FAILED - "); Serial.println(reply);
-    return false;
+    strncpy(first, reply, sizeof(first) - 1);
+    Serial.printf("OTA: %s; trying the mirror\n", reply);
   }
   ota_progress.step = OTA_UM_STEP_FINISH;
   if (!Update.end(true)) {
@@ -925,6 +1028,7 @@ void ESP32Board::otaUpdateModeRun(uint8_t, uint8_t, const char*, const char*, ui
                                   const char*) { esp_restart(); }
 bool ESP32Board::otaUpdateModeResult(OtaUmResult*) { return false; }
 void ESP32Board::otaUpdateModeResultClear() { }
+void ESP32Board::otaSetMirror(const char*) { }
 #endif  // WITH_MQTT_BRIDGE
 
 #endif  // ESP_PLATFORM

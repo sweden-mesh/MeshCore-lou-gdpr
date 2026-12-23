@@ -6,6 +6,7 @@
 #include <helpers/MQTTConnectionPolicy.h>
 #include "WifiPromptReconnectPolicy.h"
 #include "WifiPowerSavePolicy.h"
+#include <helpers/WifiSsidTwin.h>
 #include "WifiTxPowerPolicy.h"
 
 #include <atomic>
@@ -235,6 +236,11 @@ class WiFiNetworkLink final : public NetworkLinkBase {
   char _hostname[32] = {};
   char _ssid[33] = {};
   char _password[65] = {};
+  // The stored name in the other encoding (WifiSsidTwin.h), tried in turn with it while the
+  // join finds no access point; the stored settings keep the name as it was typed.
+  char _twin[WIFI_SSID_MAX + 1] = {};
+  bool _twin_utf8 = false;
+  bool _as_twin = false;
   unsigned long _last_reconnect_attempt = 0;
   uint8_t _reconnect_backoff_attempt = 0;
   // Set by the WiFi event task, consumed by maintain().
@@ -382,6 +388,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
   int8_t reapplyWifiTxPower() override { return applyTxPower(); }
   int8_t appliedWifiTxPower() const override { return readTxPower(); }
   bool prepareWifiForAp() override {
+    WiFi.persistent(false);
     const bool started = WiFi.getMode() == WIFI_MODE_NULL && WiFi.mode(WIFI_STA);
     applyTxPower();
     return started;
@@ -409,8 +416,13 @@ class WiFiNetworkLink final : public NetworkLinkBase {
   }
 
   void updateWifiCredentials(const char* wifi_ssid, const char* wifi_password) override {
-    strncpy(_ssid, wifi_ssid ? wifi_ssid : "", sizeof(_ssid) - 1);
-    _ssid[sizeof(_ssid) - 1] = '\0';
+    if (strncmp(_ssid, wifi_ssid ? wifi_ssid : "", sizeof(_ssid) - 1) != 0) {
+      strncpy(_ssid, wifi_ssid ? wifi_ssid : "", sizeof(_ssid) - 1);
+      _ssid[sizeof(_ssid) - 1] = '\0';
+      if (wifiSsidTwin(_ssid, _twin, sizeof(_twin)) == 0) _twin[0] = '\0';
+      _twin_utf8 = mesh::validUtf8PrefixLength(_ssid, sizeof(_ssid)) != strlen(_ssid);
+      _as_twin = false;
+    }
     strncpy(_password, wifi_password ? wifi_password : "", sizeof(_password) - 1);
     _password[sizeof(_password) - 1] = '\0';
   }
@@ -422,6 +434,10 @@ class WiFiNetworkLink final : public NetworkLinkBase {
     // Arduino-ESP32 applies this stored value when it creates the STA netif.
     // It must be set before WiFi.mode()/begin() for the first DHCP exchange.
     if (_hostname[0] != '\0') WiFi.setHostname(_hostname);
+    // The settings hold the name and password; an NVS copy would only add a flash
+    // write (stalling the other core) at each begin() with a pair it has not stored.
+    // Read when mode() first starts the driver, so it goes before that.
+    WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     // WiFi.mode() returns early when the STA is already up (e.g. after a WebConfig AP),
     // and the cached name is only copied at STA start; set it on the live netif too.
@@ -481,7 +497,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
     // Preserve the existing restart behavior: MQTT stop leaves the station up,
     // and begin() must not force a disconnect that races the first DNS lookup.
     if (!isConnected()) {
-      WiFi.begin(_ssid, _password);
+      WiFi.begin(_as_twin ? _twin : _ssid, _password);
     } else {
       setStallLinkState(true);
       noteConnected(millis());
@@ -517,7 +533,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
                               (int)_last_disconnect_reason.load(std::memory_order_relaxed));
         _last_reconnect_attempt = now_ms;
         WiFi.disconnect();
-        WiFi.begin(_ssid, _password);
+        WiFi.begin(_as_twin ? _twin : _ssid, _password);
       }
     }
 
@@ -532,7 +548,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
       if (!_last_connected) {
         _stall_reconnect_pending = false;
         _last_reconnect_attempt = now_ms;
-        if (_ssid[0] != '\0') WiFi.begin(_ssid, _password);
+        if (_ssid[0] != '\0') WiFi.begin(_as_twin ? _twin : _ssid, _password);
         return NetworkTransition::None;
       }
     } else if (connected && _last_connected && _ssid[0] != '\0' &&
@@ -575,14 +591,18 @@ class WiFiNetworkLink final : public NetworkLinkBase {
       _last_reconnect_attempt = now_ms;
       _reconnect_backoff_attempt =
           MQTTConnectionPolicy::nextWifiBackoffAttempt(_reconnect_backoff_attempt);
+      if (_twin[0] != '\0' && lastDisconnectReason() == WIFI_REASON_NO_AP_FOUND) _as_twin = !_as_twin;
       WiFi.disconnect();
-      WiFi.begin(_ssid, _password);
+      WiFi.begin(_as_twin ? _twin : _ssid, _password);
     }
     _last_connected = false;
     return transitioned ? NetworkTransition::Down : NetworkTransition::None;
   }
 
   bool isConnected() const override { return WiFi.status() == WL_CONNECTED; }
+  const char* joinedAsTwin() const override {
+    return _as_twin && isConnected() ? (_twin_utf8 ? "UTF-8" : "Latin-1") : nullptr;
+  }
   IPAddress localIP() const override { return WiFi.localIP(); }
   int rssi() const override { return isConnected() ? WiFi.RSSI() : INT_MIN; }
   bool resolveHost(const char* hostname, IPAddress& address) const override {
@@ -1208,6 +1228,9 @@ class AutomaticNetworkLink final : public NetworkLink {
     const NetworkMedium selected = _selected.load(std::memory_order_acquire);
     return selected != NetworkMedium::None &&
            selectedInterface(selected).isConnected();
+  }
+  const char* joinedAsTwin() const override {
+    return _selected.load(std::memory_order_acquire) == NetworkMedium::WiFi ? _wifi.joinedAsTwin() : nullptr;
   }
   IPAddress localIP() const override {
     const NetworkMedium selected = _selected.load(std::memory_order_acquire);

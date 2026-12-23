@@ -1048,6 +1048,8 @@ public:
   bool controlSlotConnected() const {
     return _control_slot >= 0 && _slots[_control_slot].connected;
   }
+  // A time server has answered this boot, so the clock is that time (the owner's mesh clock).
+  bool clockFromServer() const { return MQTTConnectionPolicy::clockVerified(_clock_trust); }
   uint8_t controlSubState() const { return _control_sub; }
   void controlSlotLink(char* out, size_t out_size) const;
   // The broker the control slot is running against and the way it signs in there, as
