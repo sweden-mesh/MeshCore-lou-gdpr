@@ -19,15 +19,23 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
-#include <HTTPUpdate.h>
+#include <Update.h>
 #include <ArduinoJson.h>
+#include <mbedtls/sha256.h>
+#include <helpers/OtaVerifyLogic.h>
+#include <ForkFeatures.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <esp_partition.h>
 #include <esp_ota_ops.h>
 #include <esp_image_format.h>
+#include <esp_heap_caps.h>
+#include <esp_attr.h>
+#include <nvs.h>
 #include "OtaChannel.h"
 #include "OtaCheckPolicy.h"
+#include <helpers/OtaUpdateMode.h>
+#include "bridges/MQTTBridge.h"
 #include <atomic>
 
 static portMUX_TYPE ota_check_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -62,8 +70,203 @@ static void ota_check_entry(void*) {
   vTaskDelete(nullptr);
 }
 
+// Internal RAM before each step that needs a large piece of it (a task stack, a TLS
+// handshake's 16 KiB record buffer): a failure report must tell heap from network, and
+// total free heap says little once it is fragmented.
+// A TLS fetch's stack: the handshake (cert-bundle verify of GitHub's RSA chain) needs more
+// than 8 KB; 24 KB is what lou-22 used for its update and never overflowed.
+static const uint32_t kOtaTlsTaskStack = 24576;
+
+static struct { uint32_t free_heap, largest; } ota_heap;
+
+static void ota_heapNote(const char* before) {
+  ota_heap.free_heap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  ota_heap.largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+  // The low-water mark since boot: in update mode, where one session runs at a time, the
+  // mark before the image handshake less the free heap at boot is what the manifest's
+  // handshakes and redirects took at their worst (docs/ota.md, "On the bench").
+  Serial.printf("OTA: before %s, largest block %lu B of %lu B free, lowest %lu B\n", before,
+                (unsigned long)ota_heap.largest, (unsigned long)ota_heap.free_heap,
+                (unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+}
+
+static void ota_heapAppend(char* reply) {
+  otaHeapAppend(reply, 160, ota_heap.free_heap, ota_heap.largest);
+}
+
+// The update-mode trigger: survives esp_restart(), garbage after a power cut, which
+// otaUmTriggerTake() rejects.
+static RTC_NOINIT_ATTR OtaUmTrigger ota_um_trigger;
+
+bool ESP32Board::otaImagePending() {
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  esp_ota_img_states_t state;
+  return running && esp_ota_get_state_partition(running, &state) == ESP_OK &&
+         state == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
+void ESP32Board::otaRebootIntoUpdateMode(uint8_t channel) {
+  ota_um_trigger = otaUmTriggerArm(ota_um_trigger, channel);
+  Serial.printf("OTA: rebooting into update mode #%u\n", ota_um_trigger.counter);
+  Serial.flush();
+  esp_restart();
+}
+
+bool ESP32Board::otaUpdateModeTake(uint8_t* channel, uint8_t* counter) {
+  return otaUmTriggerTake(&ota_um_trigger, esp_reset_reason() == ESP_RST_SW, channel, counter);
+}
+
+// The result outlives a power cut, unlike the trigger: NVS, one blob, read by the normal
+// boot and cleared once its owner has read it (`get ota`).
+#define OTA_UM_NVS_NAMESPACE "lou-ota"
+#define OTA_UM_NVS_KEY       "um-result"
+
+static void ota_um_saveResult(const OtaUmResult& r) {
+  uint8_t buf[OTA_UM_RESULT_LEN];
+  otaUmResultEncode(r, buf);
+  nvs_handle_t h;
+  if (nvs_open(OTA_UM_NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_blob(h, OTA_UM_NVS_KEY, buf, sizeof(buf)) == ESP_OK) nvs_commit(h);
+  nvs_close(h);
+}
+
+bool ESP32Board::otaUpdateModeResult(OtaUmResult* out) {
+  uint8_t buf[OTA_UM_RESULT_LEN];
+  size_t len = sizeof(buf);
+  nvs_handle_t h;
+  if (nvs_open(OTA_UM_NVS_NAMESPACE, NVS_READONLY, &h) != ESP_OK) return false;
+  const bool read = nvs_get_blob(h, OTA_UM_NVS_KEY, buf, &len) == ESP_OK;
+  nvs_close(h);
+  return read && otaUmResultDecode(buf, len, out);
+}
+
+void ESP32Board::otaUpdateModeResultClear() {
+  nvs_handle_t h;
+  if (nvs_open(OTA_UM_NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_erase_key(h, OTA_UM_NVS_KEY) == ESP_OK) nvs_commit(h);
+  nvs_close(h);
+}
+
+// How far the fetch got, and what it was offered: the deadline reads it from another task.
+static struct {
+  volatile uint8_t step;
+  char tried[OTA_UM_TRIED_LEN];
+} ota_progress;
+static bool ota_update_mode = false;   // the fetch leaves the restart to otaUpdateModeRun()
+
+struct OtaUmTask {
+  ESP32Board* board;
+  const char* ssid;
+  const char* password;
+  uint8_t tx_power;
+  uint8_t power_save;
+  const char* manifest_base;
+  const char* current_ver;
+  bool written;
+  char reply[160];
+  std::atomic<bool> done;
+};
+
+static void ota_um_entry(void* param) {
+  OtaUmTask* t = static_cast<OtaUmTask*>(param);
+  ota_progress.step = OTA_UM_STEP_NETWORK;
+  NetworkLink& network = activeNetworkLink();
+  network.setWifiTxPower(t->tx_power);
+  if (network.isAutomatic()) {
+    network.bootstrap(t->ssid, t->password, NETWORK_ETHERNET_BOOT_WAIT_MS);
+  } else {
+    network.begin(t->ssid, t->password);
+  }
+  while (!network.isConnected()) {   // a link that never comes is ended by the deadline
+    network.maintain(millis(), t->power_save);
+    delay(100);
+  }
+  network.lockSwitching();
+  ota_progress.step = OTA_UM_STEP_MANIFEST;
+  t->written = t->board->otaFromManifestImpl(t->manifest_base, t->current_ver, false, t->reply);
+  t->done.store(true, std::memory_order_release);
+  vTaskDelete(nullptr);
+}
+
+// Nothing else runs: no MQTT slot, no bridge, no mesh loop, so the task's 24 KiB stack and
+// the TLS handshakes find the heap as it is at boot. The image is never marked valid here
+// (the fork's proof runs in the loop, which update mode never reaches); a new one boots
+// pending and proves itself as after any update. Every way out is a restart into the
+// normal boot.
+void ESP32Board::otaUpdateModeRun(uint8_t channel, uint8_t counter, const char* wifi_ssid,
+                                  const char* wifi_password, uint8_t wifi_tx_power,
+                                  uint8_t wifi_power_save, const char* current_ver) {
+  const uint32_t started = millis();
+  Serial.printf("OTA: update mode #%u, channel %s\n", counter, ota_channel_name(channel));
+  inhibit_sleep = true;
+  ota_update_mode = true;
+  static OtaUmTask task;
+  task.board = this;
+  task.ssid = wifi_ssid;
+  task.password = wifi_password;
+  task.tx_power = wifi_tx_power;
+  task.power_save = wifi_power_save;
+  task.manifest_base = ota_resolve_base(channel);
+  task.current_ver = current_ver;
+  ota_progress.step = OTA_UM_STEP_START;
+  ota_heapNote("the OTA task");
+  uint8_t outcome;
+  if (xTaskCreatePinnedToCore(ota_um_entry, "ota", 24576, &task, 5, nullptr, 1) != pdPASS) {
+    strcpy(task.reply, "ERR: OTA task spawn failed");
+    ota_heapAppend(task.reply);
+    outcome = OTA_UM_FAILED;
+  } else {
+    while (!task.done.load(std::memory_order_acquire) && !otaUmDeadlinePassed(started, millis())) {
+      delay(100);
+    }
+    if (task.done.load(std::memory_order_acquire)) {
+      outcome = otaUmOutcomeOf(task.written, task.reply);
+    } else {
+      // The slot may hold part of an image; it was never made bootable.
+      snprintf(task.reply, sizeof(task.reply), "ERR: deadline reached at %s",
+               otaUmStepName(ota_progress.step));
+      outcome = OTA_UM_DEADLINE;
+    }
+  }
+  OtaUmResult result = {};
+  result.outcome = outcome;
+  result.step = ota_progress.step;
+  result.counter = counter;
+  result.largest_block = ota_heap.largest;
+  result.free_heap = ota_heap.free_heap;
+  result.elapsed_ms = millis() - started;
+  strncpy(result.tried, ota_progress.tried, sizeof(result.tried) - 1);
+  strncpy(result.detail, task.reply, sizeof(result.detail) - 1);
+  ota_um_saveResult(result);
+  Serial.printf("OTA: update mode #%u ends (%u) after %lu ms, lowest heap %lu B: %s\n", counter,
+                outcome, (unsigned long)result.elapsed_ms,
+                (unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), task.reply);
+  Serial.flush();
+  delay(200);
+  esp_restart();
+}
+
+// Slots that hold a TLS session or keep trying for one.
+static int ota_tls_sessions() {
+  int n = 0;
+  for (int i = 0; i < RUNTIME_MQTT_SLOTS; i++) {
+    MQTTBridge::SlotStatusSnapshot slot;
+    if (MQTTBridge::getSlotStatusSnapshot(i, &slot) && strcmp(slot.state, "inactive") != 0) n++;
+  }
+  return n;
+}
+
+bool ESP32Board::otaNeedsUpdateMode() {
+  return otaDryRunNeedsUpdateMode(psramFound(), ota_tls_sessions());
+}
+
 void ESP32Board::otaCheck(uint8_t channel, const char* current_ver, char reply[],
                           bool report_to_serial) {
+  if (otaNeedsUpdateMode()) {
+    snprintf(reply, 160, "ERR: no room for a third TLS session here (no PSRAM, %d MQTT sessions); "
+             "ota update reads the manifest with them down", ota_tls_sessions());
+    return;
+  }
   char snapshot[160] = {};
   portENTER_CRITICAL(&ota_check_mux);
   const auto read = OtaCheckPolicy::read(ota_check.state, millis(), channel);
@@ -83,9 +286,11 @@ void ESP32Board::otaCheck(uint8_t channel, const char* current_ver, char reply[]
   portEXIT_CRITICAL(&ota_check_mux);
 
   // Core 0's idle task frees the finished worker's stack and TCB.
-  if (read.start && xTaskCreatePinnedToCore(ota_check_entry, "ota-check", 8192,
+  if (read.start) ota_heapNote("the check task");
+  if (read.start && xTaskCreatePinnedToCore(ota_check_entry, "ota-check", kOtaTlsTaskStack,
                                            nullptr, 1, nullptr, 0) != pdPASS) {
     strcpy(snapshot, "ERR: OTA task spawn failed");
+    ota_heapAppend(snapshot);
     portENTER_CRITICAL(&ota_check_mux);
     memcpy(ota_check.reply, snapshot, sizeof(snapshot));
     OtaCheckPolicy::complete(ota_check.state, millis(), channel);
@@ -247,14 +452,18 @@ bool ESP32Board::otaFromManifest(const char* manifest_base, const char* current_
   // mesh-receive call chain (it overflows the loopTask canary). Run the work in a
   // dedicated task and block here until it finishes. The stack is freed when the
   // task exits; on a successful update the chip reboots inside it.
-  // `ota check` is plain HTTP, so it takes the smaller stack.
-  static const uint32_t kOtaCheckTaskStack = 8192;
-  static const uint32_t kOtaUpdateTaskStack = 24576;
+  // The check and the update both fetch over TLS (GitHub serves releases over HTTPS only,
+  // ar-11), so both need the TLS stack: with 8 KB the check overflowed its canary in the
+  // handshake on the bench (LOUTEST, 2026-12-19). A board too short of heap for it does not
+  // run the check beside its sessions (L24-1): it goes into update mode.
+  static const uint32_t kOtaCheckTaskStack = kOtaTlsTaskStack;
+  static const uint32_t kOtaUpdateTaskStack = kOtaTlsTaskStack;
   NetworkLink& network = activeNetworkLink();
   network.lockSwitching();
   OtaTaskArgs args = { this, manifest_base, current_ver, dry_run, reply, false, {false} };
   TaskHandle_t handle = nullptr;
   const uint32_t stack_bytes = dry_run ? kOtaCheckTaskStack : kOtaUpdateTaskStack;
+  ota_heapNote("the OTA task");
   BaseType_t ok = xTaskCreatePinnedToCore(ota_task_entry, "ota", stack_bytes, &args, 5, &handle, 1);
   if (ok != pdPASS) {
     network.unlockSwitching();
@@ -262,6 +471,7 @@ bool ESP32Board::otaFromManifest(const char* manifest_base, const char* current_
     OtaCheckPolicy::endUpdate(ota_check.state);
     portEXIT_CRITICAL(&ota_check_mux);
     strcpy(reply, "ERR: OTA task spawn failed");
+    ota_heapAppend(reply);
     return false;
   }
   while (!args.done.load(std::memory_order_acquire)) {
@@ -276,6 +486,10 @@ bool ESP32Board::otaFromManifest(const char* manifest_base, const char* current_
   portEXIT_CRITICAL(&ota_check_mux);
   return args.result;
 }
+
+// The fork's note of what this image was, for the image it is about to become
+// (examples/simple_repeater/ForkOta.cpp). Weak: only the repeater defines it.
+extern "C" void forkOtaAccepted(const char* version) __attribute__((weak));
 
 bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* current_ver, bool dry_run, char reply[]) {
 #if !defined(OTA_MANIFEST_BASE) || !defined(OTA_VARIANT)
@@ -312,37 +526,23 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   HTTPClient http;
   WiFiClientSecure mclient;  // only used for the HTTPS (update) path
 
-  if (dry_run) {
-    // `ota check`: fetch over PLAIN HTTP. With no TLS handshake the fetch costs
-    // negligible heap, so the check runs with the MQTT bridge UP even on no-PSRAM
-    // — where the cert-bundle TLS verify would otherwise exhaust internal heap
-    // alongside the two live MQTT TLS sessions (free heap collapses to a few KB
-    // and the handshake + the bridge both fail). This only reads version info; the
-    // firmware download below (ota update) is always TLS-verified. Requires the
-    // manifest host to serve /v over HTTP (no forced HTTPS redirect).
-    if (strncmp(manifest_base, "https://", 8) == 0) {
-      snprintf(murl, sizeof(murl), "http://%s/%s.json", manifest_base + 8, OTA_VARIANT);
-    } else {
-      snprintf(murl, sizeof(murl), "%s/%s.json", manifest_base, OTA_VARIANT);
-    }
-    if (!http.begin(murl)) {
-      strcpy(reply, "ERR: manifest connect failed");
-      return false;
-    }
-  } else {
-    // `ota update`: HTTPS. The bridge is torn down for an update so heap is free,
-    // and integrity matters because we're about to flash.
+  // The manifest is signed (sig by the release key, checked below), so the pipe's
+  // integrity no longer matters -- but the channel is GitHub's releases from ar-11,
+  // which serve over HTTPS only and redirect `latest/download` to the asset, so the
+  // fetch is TLS either way. On a board without PSRAM with two TLS slots up, the
+  // handshake runs out of heap, so there it is never tried beside them
+  // (otaNeedsUpdateMode).
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
-    mclient.setCACertBundle(rootca_crt_bundle_start, bundle_len);
+  mclient.setCACertBundle(rootca_crt_bundle_start, bundle_len);
 #else
-    mclient.setCACertBundle(rootca_crt_bundle_start);
+  mclient.setCACertBundle(rootca_crt_bundle_start);
 #endif
-    mclient.setTimeout(15000);
-    snprintf(murl, sizeof(murl), "%s/%s.json", manifest_base, OTA_VARIANT);
-    if (!http.begin(mclient, murl)) {
-      strcpy(reply, "ERR: manifest connect failed");
-      return false;
-    }
+  mclient.setTimeout(15000);
+  snprintf(murl, sizeof(murl), "%s/%s.json", manifest_base, OTA_VARIANT);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(mclient, murl)) {
+    strcpy(reply, "ERR: manifest connect failed");
+    return false;
   }
 
   if (!dry_run) { Serial.print("OTA: checking manifest "); Serial.println(murl); }
@@ -352,9 +552,11 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   // yields a Connection: close, unframed body.
   http.useHTTP10(true);
   http.setTimeout(20000);
+  ota_heapNote("the manifest handshake");
   int code = http.GET();
   if (code != HTTP_CODE_OK) {
     snprintf(reply, 160, "ERR: manifest HTTP %d", code);
+    ota_heapAppend(reply);
     http.end();
     return false;
   }
@@ -376,7 +578,7 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   }
 
   // Copy fields out before the document is reused/cleared.
-  char file_url[200] = {0}, avail_version[40] = {0}, avail_base[40] = {0}, avail_hash[24] = {0};
+  char file_url[200] = {0}, avail_version[48] = {0}, avail_base[40] = {0}, avail_hash[24] = {0};
   strncpy(file_url, doc["file"] | "", sizeof(file_url) - 1);
   strncpy(avail_version, doc["version"] | "", sizeof(avail_version) - 1);
   strncpy(avail_base, doc["baseVersion"] | "", sizeof(avail_base) - 1);
@@ -385,12 +587,46 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   bool legacy_partition_change = doc["partitionChange"] | false;
   char manifest_partsig[256] = {0};
   strncpy(manifest_partsig, doc["partSig"] | "", sizeof(manifest_partsig) - 1);
+  // The signed image (ar-11): the image's SHA-256 and the release key's signature
+  // over "sha256|version|file". Checked before a byte is downloaded.
+  char manifest_sha[OTA_SHA256_HEX_LEN + 1] = {0}, manifest_sig[OTA_SIG_HEX_LEN + 1] = {0};
+  strncpy(manifest_sha, doc["sha256"] | "", sizeof(manifest_sha) - 1);
+  strncpy(manifest_sig, doc["sig"] | "", sizeof(manifest_sig) - 1);
+  // The combination it is for (lou-14): signed again, with the names, as sig2.
+  char manifest_variant[96] = {0}, manifest_features[8] = {0}, manifest_sig2[OTA_SIG_HEX_LEN + 1] = {0};
+  strncpy(manifest_variant, doc["variant"] | "", sizeof(manifest_variant) - 1);
+  strncpy(manifest_features, doc["features"] | "", sizeof(manifest_features) - 1);
+  strncpy(manifest_sig2, doc["sig2"] | "", sizeof(manifest_sig2) - 1);
   doc.clear();
+  ota_progress.step = OTA_UM_STEP_CHECK;
+  strncpy(ota_progress.tried, avail_version, sizeof(ota_progress.tried) - 1);
 
   if (!file_url[0]) {
     strcpy(reply, "ERR: manifest missing file");
     return false;
   }
+#if defined(OTA_RELEASE_PUBKEY)
+  if (!otaManifestSignatureOk(OTA_RELEASE_PUBKEY, manifest_sha, avail_version, file_url, manifest_sig)) {
+    strcpy(reply, "ERR: manifest not signed by the release key - refused");
+    return false;
+  }
+  switch (otaManifestCombination(OTA_RELEASE_PUBKEY, manifest_sha, avail_version, file_url,
+                                 manifest_variant, manifest_features, manifest_sig2,
+                                 OTA_VARIANT, FORK_FEATURE_TOKEN)) {
+    case OTA_COMBO_OK:
+      break;
+    case OTA_COMBO_UNSIGNED:
+      strcpy(reply, "ERR: manifest does not sign its combination (sig2) - refused");
+      return false;
+    default:
+      snprintf(reply, 160, "ERR: manifest is for %s, this node is %s - refused",
+               manifest_variant, OTA_VARIANT);
+      return false;
+  }
+#else
+  strcpy(reply, "ERR: no release key in this build - an unsigned image is never flashed");
+  return false;
+#endif
 
   // Partition compatibility: prefer the precise per-build signature — compare the
   // target build's partition layout (manifest partSig) to what's actually flashed
@@ -406,12 +642,9 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   }
 
   // --- Determine current-vs-available --------------------------------------
-  // Our running version token (e.g. "v1.16.0.5"), i.e. current_ver up to the
-  // first '-' (which precedes "-observer-<hash>").
-  char own_version[40] = {0};
-  for (size_t i = 0; current_ver && current_ver[i] && current_ver[i] != '-' && i < sizeof(own_version) - 1; i++) {
-    own_version[i] = current_ver[i];
-  }
+  // Our running version token (e.g. "v1.16.0.5"), past the MCU prefix when there is one.
+  char own_version[40];
+  otaVersionToken(current_ver, own_version, sizeof(own_version));
   char own_base[40];
   int own_build;
   ota_parseVersion(own_version, own_base, sizeof(own_base), &own_build);
@@ -421,29 +654,20 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   // git abbreviation difference.
   char cur_hash[24];
   ota_extractHash(current_ver, cur_hash, sizeof(cur_hash));
+  // Our manifests carry no "hash" field: the image's own name ends in it.
+  if (!avail_hash[0]) ota_extractHash(file_url, avail_hash, sizeof(avail_hash));
   size_t lh = strlen(avail_hash), lc = strlen(cur_hash);
   size_t m = (lh < lc) ? lh : lc;
   bool hash_equal = (m >= 7 && strncmp(avail_hash, cur_hash, m) == 0);
 
-  bool same_base = (own_base[0] && avail_base[0] && strcmp(own_base, avail_base) == 0);
-  bool have_builds = (own_build >= 0 && avail_build >= 0);
-  bool diff_base = (own_base[0] && avail_base[0] && !same_base);
-  // Another channel's image always differs (its native base does), even from the same
-  // commit; build counters are per channel, so build numbers only compare natively.
-  bool cross_channel = (strcmp(manifest_base, OTA_MANIFEST_BASE) != 0);
-
-  int behind = 0;
-  bool up_to_date;
-  if (cross_channel) {
-    up_to_date = false;
-  } else if (same_base && have_builds) {
-    behind = avail_build - own_build;
-    up_to_date = (behind <= 0);
-  } else if (diff_base) {
-    up_to_date = false;  // different base version is always an update
-  } else {
-    up_to_date = hash_equal;  // unknown build numbers -> fall back to hash
-  }
+  // Newer or not (OtaVerifyLogic.h, operator ruling 2026-10-08): the ar-N revision
+  // decides first and never rolls back, then the build number, then the hash.
+  (void)own_base; (void)avail_base;
+  // The full strings: the revision sits after the version token.
+  OtaVerdict verdict = otaUpdateVerdict(current_ver, avail_version, own_build, avail_build, hash_equal);
+  int behind = (own_build >= 0 && avail_build >= 0) ? avail_build - own_build : 0;
+  bool up_to_date = (verdict != OTA_NEWER);
+  bool older = (verdict == OTA_OLDER);
 
   // Display strings carry the short commit hash in the same form as the asset
   // filename, e.g. "v1.16.0.2 (5acfdd7)" (or just the hash if there's no version).
@@ -459,14 +683,15 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   // a partition-change build). `ota check` ignores the return and just shows the
   // reply; `ota update` uses it to decide whether to actually schedule the flash.
   if (dry_run) {
-    if (up_to_date) {
+    int own_ar = otaRevisionOf(current_ver), avail_ar = otaRevisionOf(avail_version);
+    if (older) {
+      snprintf(reply, 160, "up to date: the channel offers an older build (%s)", avail_disp);
+    } else if (up_to_date) {
       snprintf(reply, 160, "up to date: %s", avail_disp);
-    } else if (cross_channel) {
-      snprintf(reply, 160, "update available: %s -> %s (channel switch)%s", own_disp, avail_disp, pc_note);
-    } else if (same_base && have_builds) {
+    } else if (own_ar >= 0 && avail_ar >= 0 && avail_ar > own_ar) {
+      snprintf(reply, 160, "update available: %s -> %s (rev %d -> %d)%s", own_disp, avail_disp, own_ar, avail_ar, pc_note);
+    } else if (behind > 0) {
       snprintf(reply, 160, "update available: %s -> %s (%d behind)%s", own_disp, avail_disp, behind, pc_note);
-    } else if (diff_base) {
-      snprintf(reply, 160, "update available: %s -> %s (new base)%s", own_disp, avail_disp, pc_note);
     } else {
       snprintf(reply, 160, "update available: %s -> %s%s", own_disp, avail_disp, pc_note);
     }
@@ -482,11 +707,13 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
 #if OTA_DISPLAY_FEEDBACK
     OtaDisplay::cancel(OtaDisplay::Source::Manifest);
 #endif
-    snprintf(reply, 160, "OK: already up to date: %s", avail_disp);
+    if (older) snprintf(reply, 160, "OK: the channel offers an older build (%s); not taken", avail_disp);
+    else       snprintf(reply, 160, "OK: already up to date: %s", avail_disp);
     return false;
   }
 
   // --- Stream the .bin (the manifest's full URL) into the inactive OTA slot -
+  ota_progress.step = OTA_UM_STEP_DOWNLOAD;
   Serial.printf("OTA: update %s -> %s\n", own_disp, avail_disp);
   Serial.print("OTA: downloading "); Serial.println(file_url);
   inhibit_sleep = true;  // keep awake through the flash
@@ -499,69 +726,86 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
 #endif
   uclient.setTimeout(20000);
 
-  // HTTPUpdate overrides the client timeout with its own (default 8 s), shorter than
-  // a cold CDN/GitHub fetch of the .bin; size it here instead.
-  HTTPUpdate httpUpdate(30000);
-
-  // Console progress to the USB serial (always on; MESH_DEBUG is off on the default
-  // observer profile). Non-capturing lambdas + a file-static decile.
-  static int ota_progress_decile;
-  ota_progress_decile = -1;
-  httpUpdate.onProgress([](int cur, int total) {
-#if OTA_DISPLAY_FEEDBACK
-    OtaDisplay::progress(OtaDisplay::Source::Manifest, cur > 0 ? cur : 0, total > 0 ? total : 0);
-#endif
-    if (total <= 0) return;
-    int d = (int)((int64_t)cur * 10 / total);
-    if (d != ota_progress_decile) { ota_progress_decile = d; Serial.printf("OTA: %d%%\n", d * 10); }
-  });
-  httpUpdate.onEnd([]() { Serial.println("OTA: write complete"); });
-  httpUpdate.rebootOnUpdate(false);
-  t_httpUpdate_return ret = httpUpdate.update(uclient, file_url);
-  if (ret != HTTP_UPDATE_OK && Update.isRunning()) Update.abort();
-  auto restart = []() {
-#if OTA_DISPLAY_FEEDBACK
-    OtaDisplay::finish(OtaDisplay::Source::Manifest);
-    const uint32_t started = millis();
-    while (!OtaDisplay::restartReady(OtaDisplay::Source::Manifest, started)) {
-      vTaskDelay(pdMS_TO_TICKS(20));
-    }
-#endif
-    ESP.restart();
-  };
-  if (ret == HTTP_UPDATE_OK && !cross_channel) restart();
-  if (ret == HTTP_UPDATE_OK && cross_channel) {
-    const esp_partition_t* running = esp_ota_get_running_partition();
-    const esp_partition_t* target = esp_ota_get_boot_partition();
-    OtaCompat own = {0, 0}, img = {0, 0};
-    const char* volatile own_tag = ota_compat_tag;  // volatile: the tag must stay in the image
-    ota_compat_parse(own_tag + sizeof(OTA_COMPAT_TAG) - 1, &own);
-    bool tagged = target && target != running && ota_readImageCompat(target, &img);
-    if (tagged && ota_compat_ok(own, img)) {
-      Serial.println("OTA: channel switch compatible, rebooting...");
-      delay(100);
-      restart();
-    }
-    // Point boot back at the running image so the refused build never starts.
-    bool reverted = (esp_ota_set_boot_partition(running) == ESP_OK);
+  // The image is streamed through SHA-256 into the inactive slot by hand rather than
+  // through HTTPUpdate, which checks the transfer and not the content: the hash the
+  // signed manifest names must match what was written before the slot is made
+  // bootable, and a mismatch aborts the slot untouched (Update.abort()).
+  HTTPClient ota_http;
+  ota_http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // GitHub's releases/latest/download redirects
+  ota_http.setTimeout(30000);   // a cold CDN/GitHub fetch of the .bin can take longer than 20 s
+  if (!ota_http.begin(uclient, file_url)) {
     inhibit_sleep = false;
-    if (!tagged) {
-      snprintf(reply, 160, "ERR: channel switch refused: %s has no compat tag; cable flash%s",
-               avail_disp, reverted ? "" : " [boot revert FAILED]");
-    } else {
-      snprintf(reply, 160, "ERR: channel switch refused: target compat %d/%x < this node %d/%x; cable flash%s",
-               img.gen, img.caps, own.gen, own.caps, reverted ? "" : " [boot revert FAILED]");
-    }
-    Serial.print("OTA: "); Serial.println(reply);
+    strcpy(reply, "ERR: image connect failed");
     return false;
   }
-
-  // Only reached on failure.
-  inhibit_sleep = false;
-  snprintf(reply, 160, "ERR: OTA failed (%d): %s", (int)ret,
-           httpUpdate.getLastErrorString().c_str());
-  Serial.print("OTA: FAILED - "); Serial.println(reply);
-  return false;
+  ota_heapNote("the image handshake");
+  int img_code = ota_http.GET();
+  if (img_code != HTTP_CODE_OK) {
+    ota_http.end(); inhibit_sleep = false;
+    snprintf(reply, 160, "ERR: image HTTP %d", img_code);
+    ota_heapAppend(reply);
+    return false;
+  }
+  int total = ota_http.getSize();
+  if (total <= 0) {
+    ota_http.end(); inhibit_sleep = false;
+    strcpy(reply, "ERR: image has no length");
+    return false;
+  }
+  if (!Update.begin((size_t)total, U_FLASH)) {
+    ota_http.end(); inhibit_sleep = false;
+    snprintf(reply, 160, "ERR: no room for %d bytes: %s", total, Update.errorString());
+    return false;
+  }
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  mbedtls_sha256_starts(&sha, 0);
+  WiFiClient* img = ota_http.getStreamPtr();
+  static uint8_t chunk[1024];
+  int written = 0, decile = -1;
+  bool io_ok = true;
+  while (ota_http.connected() && written < total) {
+    size_t avail = img->available();
+    if (avail == 0) { delay(1); continue; }
+    int n = img->readBytes(chunk, avail > sizeof(chunk) ? sizeof(chunk) : avail);
+    if (n <= 0) { io_ok = false; break; }
+    mbedtls_sha256_update(&sha, chunk, (size_t)n);
+    if (Update.write(chunk, (size_t)n) != (size_t)n) { io_ok = false; break; }
+    written += n;
+    int d = (int)((int64_t)written * 10 / total);
+    if (d != decile) { decile = d; Serial.printf("OTA: %d%%\n", d * 10); }
+  }
+  ota_http.end();
+  uint8_t digest[32];
+  mbedtls_sha256_finish(&sha, digest);
+  mbedtls_sha256_free(&sha);
+  if (!io_ok || written != total) {
+    Update.abort(); inhibit_sleep = false;
+    snprintf(reply, 160, "ERR: image short: %d of %d bytes", written, total);
+    Serial.print("OTA: FAILED - "); Serial.println(reply);
+    return false;
+  }
+  if (!otaImageHashOk(digest, manifest_sha)) {
+    Update.abort(); inhibit_sleep = false;
+    strcpy(reply, "ERR: image hash does not match the signed manifest - slot discarded");
+    Serial.print("OTA: FAILED - "); Serial.println(reply);
+    return false;
+  }
+  ota_progress.step = OTA_UM_STEP_FINISH;
+  if (!Update.end(true)) {
+    inhibit_sleep = false;
+    snprintf(reply, 160, "ERR: OTA finish failed: %s", Update.errorString());
+    Serial.print("OTA: FAILED - "); Serial.println(reply);
+    return false;
+  }
+  if (forkOtaAccepted) forkOtaAccepted(avail_version);
+  Serial.println("OTA: verified and written, rebooting...");
+  snprintf(reply, 160, "OK: %s written and verified, rebooting", avail_disp);
+  if (!ota_update_mode) {
+    delay(200);
+    ESP.restart();
+  }
+  return true;
 #endif  // OTA_MANIFEST_BASE && OTA_VARIANT
 }
 #else
@@ -574,6 +818,14 @@ bool ESP32Board::otaFromManifest(const char* manifest_base, const char* current_
   strcpy(reply, "ERR: not supported");
   return false;
 }
+bool ESP32Board::otaNeedsUpdateMode() { return false; }
+bool ESP32Board::otaImagePending() { return false; }
+void ESP32Board::otaRebootIntoUpdateMode(uint8_t) { esp_restart(); }
+bool ESP32Board::otaUpdateModeTake(uint8_t*, uint8_t*) { return false; }
+void ESP32Board::otaUpdateModeRun(uint8_t, uint8_t, const char*, const char*, uint8_t, uint8_t,
+                                  const char*) { esp_restart(); }
+bool ESP32Board::otaUpdateModeResult(OtaUmResult*) { return false; }
+void ESP32Board::otaUpdateModeResultClear() { }
 #endif  // WITH_MQTT_BRIDGE
 
 #endif  // ESP_PLATFORM

@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "MQTTPacketFilter.h"
+#include <helpers/MQTTPacketFilter.h>
 #include "MQTTPrefsStorage.h"
 
 #ifdef WITH_MQTT_BRIDGE

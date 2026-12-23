@@ -90,6 +90,8 @@ This document provides an overview of CLI commands that can be sent to MeshCore 
 - `start ota ap`: always raises the `MeshCore-OTA` Wi-Fi hotspot, even when joined to a network. Use this when the network applies client isolation and the station IP isn't reachable.
 - `stop ota`: stops an idle manual-OTA web server, releases port 80, and re-enables automatic network switching. It refuses while a firmware upload is in progress.
 
+> **lou fork:** on ESP32, `start ota` answers only the serial console and the local console; a remote admin gets `Err - serial only: it opens the board to anyone in Wi-Fi/BLE range`. The same holds for the Wi-Fi setup access point (`start webconfig ap`) on an image that has it. nRF52 is unchanged: a remote admin still starts BLE DFU with `start ota`.
+
 ### Online firmware update (observer builds)
 
 - `ota check`: runs a background manifest check. On the serial console the result is printed when the check ends; the WebConfig terminal and LoRa remote admin (repeater and room server) wait for it and reply once with the result. A check within 60 seconds of the last one answers from that result (including errors) and shows its age; after that a fresh check runs. Does not flash or stop the bridge. `ota update` refuses while a check runs; retry after it finishes.
@@ -466,6 +468,8 @@ Refer to the node's manual for the correct settings to use.
 **Note:** Command reply echoes the updated password for confirmation.
 
 **Note:** Any node using this password will be added to the admin ACL list.
+
+> **lou fork:** every password login is throttled. A sender that gives a wrong password 5 times is not answered for 10 minutes.
 
 ---
 

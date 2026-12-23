@@ -1,0 +1,78 @@
+# New upstream versions into this base, up to a pull request (UPSTREAM-1). Every morning lou-lib's
+# tools/upstream-check.sh asks whether there is a newer upstream than main carries: the head of
+# agessaman's observer-firmware.
+# A clean merge becomes a branch upstream/observer-<name> and a pull request into main, with the
+# build check and the unit tests started on it; a conflict becomes an issue listing the files. It
+# never merges into main and never releases: a release stays the operator's deliberate, monthly step.
+name: Upstream versions
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write        # push the upstream/* branch
+  pull-requests: write   # open the pull request
+  issues: write          # report a conflict
+  actions: write         # start the checks: a pull request opened with this token starts none
+
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: observer, base: main }
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.base }}
+          fetch-depth: 0
+
+      # lou-tool.sh finds lou-lib's tools where PlatformIO installs the pinned lou-lib.
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install platformio
+
+      - name: Is there a newer upstream, and does it merge?
+        id: check
+        run: |
+          git fetch --no-tags origin ${{ matrix.base }}
+          bash tools/lou-tool.sh upstream-check.sh ${{ matrix.kind }} origin/${{ matrix.base }} | tee -a "$GITHUB_OUTPUT"
+
+      - name: Already open?
+        id: open
+        if: steps.check.outputs.status != 'up-to-date'
+        run: |
+          pr=$(gh pr list --head "${{ steps.check.outputs.branch }}" --state open --json number --jq 'length')
+          issue=$(gh issue list --state open --search "in:title \"${{ steps.check.outputs.upstream }}\" \"${{ matrix.base }}\"" --json number --jq 'length')
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          echo "issue=$issue" >> "$GITHUB_OUTPUT"
+
+      - name: Merged cleanly - push the branch, open a pull request, start the checks
+        if: steps.check.outputs.status == 'merged' && steps.open.outputs.pr == '0'
+        run: |
+          branch="${{ steps.check.outputs.branch }}"
+          git push origin "$branch"
+          gh pr create --base ${{ matrix.base }} --head "$branch" \
+            --title "Merge upstream ${{ steps.check.outputs.upstream }} into ${{ matrix.base }}" \
+            --body "Opened by the Upstream versions workflow. \`${{ steps.check.outputs.upstream }}\` merged into \`${{ matrix.base }}\` without conflicts.
+
+          Before merging: the build check and the unit tests started on this branch must be green, run \`fork-matrix.yml\` with \`boards: all\` for the board sweep, and read upstream's changes for anything that touches the fork's hooks. Merging this is not a release; a release stays a deliberate, monthly step."
+          gh workflow run fork-pr.yml --ref "$branch"
+          gh workflow run run-unit-tests.yml --ref "$branch"
+
+      - name: Conflict - open an issue listing the files
+        if: steps.check.outputs.status == 'conflict' && steps.open.outputs.issue == '0'
+        run: |
+          gh issue create \
+            --title "Upstream ${{ steps.check.outputs.upstream }} does not merge into ${{ matrix.base }}" \
+            --body "Opened by the Upstream versions workflow. Merging \`${{ steps.check.outputs.upstream }}\` into \`${{ matrix.base }}\` conflicts in:
+
+          $(for f in ${{ steps.check.outputs.files }}; do echo "- \`$f\`"; done)
+
+          To merge by hand: \`bash tools/lou-tool.sh upstream-check.sh ${{ matrix.kind }} origin/${{ matrix.base }}\` reproduces it; resolve on that branch, run the host suites (\`tools/lou-tests.sh\`, then \`pio test\`), and open the pull request. The workflow does not open another issue for this version while this one is open."

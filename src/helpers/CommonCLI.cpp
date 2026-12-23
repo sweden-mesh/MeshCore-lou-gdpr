@@ -402,15 +402,18 @@ void CommonCLI::savePrefs() {
   _prefs->clearDirty();
 }
 
-uint8_t CommonCLI::buildAdvertData(uint8_t node_type, uint8_t* app_data) {
+uint8_t CommonCLI::buildAdvertData(uint8_t node_type, uint8_t* app_data, uint16_t feat2) {
   if (_prefs->advert_loc_policy == ADVERT_LOC_NONE) {
     AdvertDataBuilder builder(node_type, _prefs->node_name);
+    builder.setFeat2(feat2);
     return builder.encodeTo(app_data);
   } else if (_prefs->advert_loc_policy == ADVERT_LOC_SHARE) {
     AdvertDataBuilder builder(node_type, _prefs->node_name, _sensors->node_lat, _sensors->node_lon);
+    builder.setFeat2(feat2);
     return builder.encodeTo(app_data);
   } else {
     AdvertDataBuilder builder(node_type, _prefs->node_name, _prefs->node_lat, _prefs->node_lon);
+    builder.setFeat2(feat2);
     return builder.encodeTo(app_data);
   }
 }
@@ -452,6 +455,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       uint32_t curr = getRTCClock()->getCurrentTime();
       if (sender_timestamp > curr) {
         getRTCClock()->setCurrentTime(sender_timestamp + 1);
+        _callbacks->clockSetByHand();
         CommonGpsPrefs::onClockSetManually(*_sensors);
         uint32_t now = getRTCClock()->getCurrentTime();
         DateTime dt = DateTime(now);
@@ -490,6 +494,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       uint32_t curr = getRTCClock()->getCurrentTime();
       if (secs > curr) {
         getRTCClock()->setCurrentTime(secs);
+        _callbacks->clockSetByHand();
         CommonGpsPrefs::onClockSetManually(*_sensors);
         uint32_t now = getRTCClock()->getCurrentTime();
         DateTime dt = DateTime(now);
@@ -771,7 +776,13 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       savePrefs();
       strcpy(reply, "OK");
     }
-  } else if (memcmp(config, "prv.key ", 8) == 0) {
+  } else if (sender_timestamp == 0 && memcmp(config, "prv.key ", 8) == 0) {
+    // Serial command line only, matching `get prv.key` below and `erase` above.
+    // This overwrites the node's identity: its public key changes, so after a
+    // reboot it is a different node -- gone from every contact list and from the
+    // advert history, and not recoverable without physical access. The read was
+    // already gated and the write was not, which had it backwards: the key could
+    // not be exfiltrated remotely but could be destroyed remotely.
     uint8_t prv_key[PRV_KEY_SIZE];
     bool success = mesh::Utils::fromHex(prv_key, PRV_KEY_SIZE, &config[8]);
     // only allow rekey if key is valid

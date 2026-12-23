@@ -205,22 +205,44 @@ build_firmware() {
   # locally built firmware. Note that PLATFORMIO_BUILD_FLAGS cannot reliably
   # override a -D coming from build_flags (SCons reorders -U/-D), which is why
   # the .ini declarations were removed rather than overridden.
-  OTA_MANIFEST_BASE_URL="${OTA_MANIFEST_BASE_URL:-https://observer.gessaman.com/v}"
+  # The auto-reply fork's channel (2026-10-08, ar-11): the GitHub releases of the fork.
+  # `releases/latest/download/<asset>` redirects to the newest release's asset, so one
+  # baked-in base serves every release; the node follows the redirect over TLS.
+  OTA_MANIFEST_BASE_URL="${OTA_MANIFEST_BASE_URL:-https://github.com/sweden-mesh/MeshCore-lou/releases/latest/download}"
 
-  # The named bases let a running build select a different release channel.
-  OTA_MANIFEST_BASE_STABLE_URL="${OTA_MANIFEST_BASE_STABLE_URL:-https://observer.gessaman.com/v}"
-  OTA_MANIFEST_BASE_DEV_URL="${OTA_MANIFEST_BASE_DEV_URL:-https://observer.gessaman.com/beta/v}"
-  OTA_MANIFEST_BASE_POLL_URL="${OTA_MANIFEST_BASE_POLL_URL:-https://observer.gessaman.com/poll/v}"
+  # The release key's public half (64 hex). An image is flashed only when the manifest's
+  # signature by this key verifies (OtaVerifyLogic.h); a build without it refuses every
+  # update, which is what a local dev build should do. The private half never enters the
+  # tree: build-all.sh signs with OTA_RELEASE_KEY_FILE outside it.
+  OTA_PUBKEY_FLAG=""
+  if [ -n "$OTA_RELEASE_PUBKEY" ]; then
+    OTA_PUBKEY_FLAG="-DOTA_RELEASE_PUBKEY='\"${OTA_RELEASE_PUBKEY}\"'"
+  fi
 
-  local poll_availability_flag=""
-  if ! grep -Fxq -- "$1" scripts/poll-ota-variants.txt; then
-    poll_availability_flag=" -DOTA_POLL_UNAVAILABLE"
+  # Both named channel bases are baked into EVERY observer build so `ota branch`
+  # can re-point a device at either channel at runtime. OTA_MANIFEST_BASE above stays
+  # the build's NATIVE channel (= stable base for stable builds, dev base for dev
+  # builds), so `ota branch default` resolves correctly. These must match the
+  # production (/v) and beta (/beta/v) manifest paths.
+  # The fork has one channel, signed by its release key; the Observer's own channels would
+  # only answer with manifests that key refuses, so both names point at the fork's.
+  OTA_MANIFEST_BASE_STABLE_URL="${OTA_MANIFEST_BASE_STABLE_URL:-$OTA_MANIFEST_BASE_URL}"
+  OTA_MANIFEST_BASE_DEV_URL="${OTA_MANIFEST_BASE_DEV_URL:-$OTA_MANIFEST_BASE_URL}"
+  # The fork has no polling channel: without a poll URL `ota branch poll` follows the
+  # native channel and reports poll unavailable (OtaChannel.h). Set one to add it.
+  local poll_flags=""
+  if [ -n "${OTA_MANIFEST_BASE_POLL_URL:-}" ]; then
+    poll_flags=" -DOTA_MANIFEST_BASE_POLL='\"${OTA_MANIFEST_BASE_POLL_URL}\"'"
+    if ! grep -Fxq -- "$1" scripts/poll-ota-variants.txt; then
+      poll_flags="${poll_flags} -DOTA_POLL_UNAVAILABLE"
+    fi
   fi
 
   # add firmware version info to end of existing platformio build flags in environment vars.
-  # OTA_VARIANT is the env name ($1) — it selects this build's slim per-variant manifest
-  # (<OTA_MANIFEST_BASE>/<OTA_VARIANT>.json) that the observer pull-OTA fetches.
-  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFIRMWARE_BUILD_DATE='\"${FIRMWARE_BUILD_DATE}\"' -DFIRMWARE_VERSION='\"${EMBEDDED_VERSION_STRING}\"' -DOTA_VARIANT='\"$1\"' -DOTA_MANIFEST_BASE='\"${OTA_MANIFEST_BASE_URL}\"' -DOTA_MANIFEST_BASE_STABLE='\"${OTA_MANIFEST_BASE_STABLE_URL}\"' -DOTA_MANIFEST_BASE_DEV='\"${OTA_MANIFEST_BASE_DEV_URL}\"' -DOTA_MANIFEST_BASE_POLL='\"${OTA_MANIFEST_BASE_POLL_URL}\"'${poll_availability_flag}"
+  # OTA_VARIANT selects this build's slim per-variant manifest
+  # (<OTA_MANIFEST_BASE>/<OTA_VARIANT>.json) that the observer pull-OTA fetches: the env
+  # name ($1), or what the caller sets -- the fork's build-matrix.sh names the features too.
+  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFIRMWARE_BUILD_DATE='\"${FIRMWARE_BUILD_DATE}\"' -DFIRMWARE_VERSION='\"${EMBEDDED_VERSION_STRING}\"' -DOTA_VARIANT='\"${OTA_VARIANT:-$1}\"' -DOTA_MANIFEST_BASE='\"${OTA_MANIFEST_BASE_URL}\"' -DOTA_MANIFEST_BASE_STABLE='\"${OTA_MANIFEST_BASE_STABLE_URL}\"' -DOTA_MANIFEST_BASE_DEV='\"${OTA_MANIFEST_BASE_DEV_URL}\"'${poll_flags} ${OTA_PUBKEY_FLAG}"
 
   # disable debug flags if requested
   disable_debug_flags

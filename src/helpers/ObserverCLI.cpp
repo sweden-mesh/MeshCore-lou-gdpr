@@ -12,9 +12,10 @@
 #include "WebConfigAutostartPolicy.h"
 #include "OtaChannel.h"
 #include "ui/OtaDisplayStatus.h"
+#include <helpers/OtaUpdateMode.h>
 #include "TxtDataHelpers.h"
 #include "AlertReporter.h"  // for alertReporterBannedChannelMatch[Hex]()
-#include "MQTTObserverValidation.h"  // pure input validators (host-testable)
+#include <helpers/MQTTObserverValidation.h>  // pure input validators (host-testable)
 #include "NetworkLink.h"
 #include "WifiPowerSavePolicy.h"     // one powersave value->mode/name mapping
 #include "WifiTxPowerPolicy.h"       // wifi.txpower parsing and dBm formatting
@@ -32,11 +33,11 @@
 #ifdef WITH_MQTT_BRIDGE
 #include "bridges/MQTTBridge.h"
 #include "CrashReport.h"
-#include "MQTTConnectionPolicy.h"  // classifySlotActivation() — "will this slot connect here?"
+#include <helpers/MQTTConnectionPolicy.h>  // classifySlotActivation() — "will this slot connect here?"
 #include "MQTTDefaults.h"
 #include "MQTTGdprSettings.h"     // gdpr.* switch names, main-switch semantics, channel list
 #include "MQTTNeighborsPolicy.h"  // mqtt.neighbors auto/on/off and per-preset opt-in
-#include "MQTTPacketFilter.h"
+#include <helpers/MQTTPacketFilter.h>
 #include "MQTTTopicRouter.h"   // mqttSlotIata() — a slot's effective region code
 #include "ObserverSelfHealRtc.h"  // last self-heal cause and count for get mqtt.selfheal
 #endif
@@ -1523,8 +1524,19 @@ bool ObserverConfig::handleCommand(uint32_t sender_timestamp, char* command, cha
         _board->otaCheck(*_ota_channel, _callbacks->getFirmwareVer(), reply,
                          sender_timestamp == 0);
       }
+    } else if (const char* refusal = otaUpdateModeRefusal(_board->otaImagePending())) {
+      strcpy(reply, refusal);
+    } else if (_board->otaNeedsUpdateMode()) {
+      // No pre-check: its TLS fetch does not fit beside the MQTT sessions. Update mode
+      // reads the manifest with them down and takes only a newer build.
+      if (_callbacks->beginDeferredOtaUpdate()) {
+        strcpy(reply, "Rebooting into update mode: it checks the channel and flashes a newer build. "
+                      "Check 'get ota' and 'ver' after.");
+      } else {
+        strcpy(reply, "ERR: online OTA not available");
+      }
     } else {
-      // `ota update`: cheap pre-check first (plain HTTP, bridge stays up). Only
+      // `ota update`: cheap pre-check first (bridge stays up). Only
       // schedule the real update — which tears the bridge down, flashes, and
       // reboots — when an applicable build actually exists. otaFromManifest(dry)
       // returns true iff so; otherwise it leaves the explanation (up to date /
@@ -1555,7 +1567,8 @@ bool ObserverConfig::handleCommand(uint32_t sender_timestamp, char* command, cha
           OtaDisplay::begin(OtaDisplay::Source::Manifest);
 #endif
           if (target[0]) {
-            snprintf(reply, 160, "Updating to %s; reboots when done (~30s offline). Check 'ver' after.", target);
+            snprintf(reply, 160, "Updating to %s: rebooting into update mode (~1 min offline). "
+                     "Check 'get ota' and 'ver' after.", target);
           } else {
             strcpy(reply, "Beginning update... (node will reboot if successful)");
           }

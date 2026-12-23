@@ -61,7 +61,9 @@ exit "${BUILD_TEST_FETCH_EXIT:-0}"
         unsupported = "unsupported_observer_fixture"
         result = self.build(unsupported, supported, unsupported,
                             BUILD_TEST_FLAGS_LOG=str(flags_log),
-                            PLATFORMIO_BUILD_FLAGS="-DRELEASE_FIXTURE")
+                            PLATFORMIO_BUILD_FLAGS="-DRELEASE_FIXTURE",
+                            # lou's build.sh has no default poll channel; give it one.
+                            OTA_MANIFEST_BASE_POLL_URL="https://observer.gessaman.com/poll/v")
         self.assertEqual(result.returncode, 0, result.stderr)
         for line, variant in zip(flags_log.read_text().splitlines(),
                                  (unsupported, supported, unsupported), strict=True):

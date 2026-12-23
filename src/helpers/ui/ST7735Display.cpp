@@ -102,7 +102,10 @@
 static TFT_eSPI lcd = TFT_eSPI(160, 80);
 static uint32_t curr_color;
 
-// HELTEC_TRACKER_V1_1 uses the same ST7735 panel; SPI1 is not instantiated on ESP32.
+// HELTEC_TRACKER_V1_1 added to upstream's HSPI guard (d30d8ed7): that board uses
+// the same ST7735 panel and also needs a dedicated HSPI instance. Without it the
+// #else branch references SPI1, which is not instantiated on ESP32, so every
+// heltec_tracker_v1_1 env fails to compile.
 #if defined(HELTEC_LORA_V3) || defined(HELTEC_TRACKER_V2) || defined(HELTEC_TRACKER_V1_1) || defined(DFROBOT_LORAWAN_ESP32S3)
   // ESP32-S3: HSPI is SPI3. The SX1262 uses FSPI (SPI2) so the two buses do not share a controller.
   static SPIClass tft_spi(HSPI);

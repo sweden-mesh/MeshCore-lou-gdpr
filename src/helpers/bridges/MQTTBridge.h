@@ -13,6 +13,7 @@
 #include "helpers/MQTTPacketFilter.h"
 #include "helpers/MQTTPayloadBuilder.h"   // MQTTConnHealth
 #include "helpers/MQTTPresets.h"
+#include "helpers/MQTTSlotAuth.h"
 #include "helpers/MQTTPresetPolicy.h"
 #include "helpers/MQTTLifecycle.h"
 #include "helpers/MQTTStatusAck.h"
@@ -20,7 +21,7 @@
 #include "helpers/AlertFaultPolicy.h"
 #include "helpers/MQTTEffectiveConfig.h"
 #include "helpers/MQTTClientState.h"
-#include "helpers/MQTTConnectionPolicy.h"
+#include "helpers/MQTTConnectionPolicy.h"   // ClockTrust
 #include "helpers/NtpDiagPolicy.h"
 #include <atomic>
 
@@ -169,6 +170,9 @@ private:
     char audience[64];              // JWT audience for custom JWT slots (empty = username/password)
     char iata[8];                   // mqttN.iata as last applied; topics read this, not _obs
     char broker_uri[128];           // Persistent URI for custom slots (avoids dangling pointer)
+#ifdef WITH_MQTT_COMMAND
+    char client_id[MQTT_SLOT_CLIENT_ID_SIZE];   // setClientId() keeps this pointer
+#endif
 
     // Reconnect backoff
     uint8_t reconnect_backoff;      // 0..4 index into backoff table
@@ -287,8 +291,11 @@ private:
   // probeNtpServer); nothing listens between syncs.
   WiFiUDP _ntp_udp;
   unsigned long _last_ntp_sync;
+  // The first time sync has finished and slots may be set up. Not "the clock is right":
+  // that is _clock_trust, and only Verified stops the retry.
   bool _ntp_synced;
   bool _ntp_validated_once;
+  MQTTConnectionPolicy::ClockTrust _clock_trust;
   bool _ntp_sync_pending;  // Flag to trigger NTP sync from loop() instead of event handler
   bool _slots_setup_done;  // Deferred: slots set up after NTP sync
   int _max_active_slots;   // Runtime limit: 5 with PSRAM, 2 without
@@ -299,6 +306,11 @@ private:
   // A broker refusal can invalidate an otherwise clock-valid JWT. The esp-mqtt
   // callback sets this and the bridge loop consumes it; byte access is atomic.
   volatile bool _slot_force_jwt_mint[RUNTIME_MQTT_SLOTS];
+
+  // A refusal also asks for a time sync (the clock may be why). Set by the same
+  // callback, consumed by the bridge task, which owns the streak state beside it.
+  volatile bool _slot_refused_pending[RUNTIME_MQTT_SLOTS];
+  MQTTConnectionPolicy::RefusalResyncState _slot_refusal_resync[RUNTIME_MQTT_SLOTS];
 
   // Pending on-connect status publish: set from the onConnect callback (which
   // runs on the esp-mqtt event task, NOT this bridge task), consumed by the MQTT
@@ -326,6 +338,10 @@ private:
   volatile bool _ntp_force_requested;
   volatile bool _ntp_force_done;
   volatile bool _ntp_force_result;
+
+  // The clock was set by hand on the loop task (noteManualClockSet()); the bridge task
+  // consumes it. Kept across a bridge restart: the clock stays set.
+  volatile bool _manual_clock_set;
 
   // CLI-requested NTP connectivity diagnostic. Probe-only: it records each server's
   // reported time but never sets the system clock or the RTC. A read reports the last
@@ -693,6 +709,10 @@ private:
   bool isSlotIATAValid(int index) const;
   void copySlotIata(int index);
   bool isSlotReady(int index, char* reason_buf = nullptr, size_t reason_size = 0) const;
+  // For the status and diag lines: a JWT slot held back for want of a clock, and a JWT
+  // slot whose refusal the unverified clock may explain.
+  bool slotWaitsForClock(int index) const;
+  bool slotRefusalSuspectsClock(int index) const;
 
   void optimizeMqttClientConfig(PsychicMqttClient* client, bool needs_large_buffer = false);
   void getClientVersion(char* buffer, size_t buffer_size) const;
@@ -905,6 +925,8 @@ public:
    *  usefully-configurable servers; RUNTIME_MQTT_SLOTS carries a spare for
    *  reconfiguration. Safe to call before begin(). */
   static int getMaxActiveSlots();
+  /** Could one more slot be activated now, within the active-slot cap? */
+  bool hasRoomForAnotherSlot() const { return activatedSlotCount() < _max_active_slots; }
   /** Resolved origin for MQTT JSON: node_name when mqtt_origin is empty, else mqtt_origin (with quote stripping).
    *  With gdpr.extra.hash_names on and selfPubKey given, the key prefix instead
    *  (MQTTGdpr::hashedOrigin). */
@@ -918,11 +940,17 @@ public:
    *  Other tasks (e.g. the CLI on Core 1) must use requestForcedNtpSync() instead. */
   bool syncTimeWithNTP(bool force = false, bool primary_only = false,
                        int attempts_per_server = 2, bool allow_step_back = false);
+  void refreshTokensAfterClockChange();
   /** Request a forced NTP sync from another task (e.g. CLI on Core 1). Marshals the
    *  work onto the MQTT task so all NTP I/O stays on Core 0, then blocks up to
    *  timeout_ms for the result. Returns true if the sync succeeded, false on failure,
    *  timeout, or if the bridge is not running. */
   bool requestForcedNtpSync(uint32_t timeout_ms = 30000);
+
+  /** The clock was just set by hand (CLI `time <epoch>` or `clock sync`). Any task may
+   *  call this; the bridge task then lets the JWT slots run on that clock and re-issues
+   *  tokens minted before the step. */
+  void noteManualClockSet() { _manual_clock_set = true; }
   /** Probe every configured NTP server (custom primary + built-in fallbacks) for
    *  connectivity and report each server's reported time WITHOUT touching the system
    *  clock. Marshals the probe onto the MQTT task (Core 0), then formats on the caller's
@@ -945,7 +973,8 @@ public:
    *  slot is unconfigured (skip it). */
   struct SlotStatusSnapshot {
     const char* name;    // preset name or "custom"
-    const char* state;   // "inactive" | "wait" | "ok" | "fail" | "disc"
+    const char* state;   // "inactive" | "wait" | "ok" | "fail" | "disc" |
+                         // "refused: clock?" | "no clock"
     unsigned long publish_ok;
     unsigned long publish_err;
     // Raw packet-type allowlist. Kept as the mask rather than canonical text so
@@ -972,6 +1001,78 @@ public:
 #ifdef WITH_SNMP
   void setSNMPAgent(MeshSNMPAgent* agent) { _snmp_agent = agent; }
 #endif
+
+  // Downlink: topics subscribed on one slot, delivered to a sink. The callback runs on
+  // the client's esp-mqtt event task, with a fraction of this task's stack: copy and
+  // return, never verify or execute there.
+  struct ControlSink {
+    virtual ~ControlSink() { }
+    virtual void onControlMessage(const char* topic, const uint8_t* payload, size_t len) = 0;
+  };
+
+  // Call before begin(): the topics are subscribed on every connect of slot
+  // 'slot_index' (0-based) and of no other, since the stats presets refuse
+  // subscriptions. Both pointers are the caller's and must outlive the bridge.
+  void setControlSink(ControlSink* sink, const char* const* topics, size_t topic_count,
+                      int slot_index) {
+    _control_sink = sink;
+    _control_topics = topics;
+    _control_topic_count = topic_count;
+    _control_slot = slot_index;
+  }
+
+  // The answer, on the slot the command came in on and nowhere else, never retained
+  // (a result describes one moment). False when that slot is down, a normal outcome.
+  // `qos` has no default: from the loop task QoS 0 is a synchronous write to a socket
+  // the bridge task also writes to (MQTTCTRL_RESULT_QOS).
+  bool publishControlResult(const char* topic, const char* payload, size_t len, uint8_t qos) {
+    if (topic == NULL || topic[0] == 0 || payload == NULL || len == 0) return false;
+    return publishToSlot(_control_slot, topic, payload, len, false, qos);
+  }
+  // The one retained message the plane keeps on its slot (mcc3's alive), and the will that
+  // clears it when the link dies: an empty retained message on the same topic. Call
+  // setControlWill before begin(); the topic is the caller's and must outlive the bridge.
+  bool publishControlRetained(const char* topic, const char* payload, size_t len, uint8_t qos) {
+    if (topic == NULL || topic[0] == 0 || payload == NULL || len == 0) return false;
+    return publishToSlot(_control_slot, topic, payload, len, true, qos);
+  }
+  // Empties a retained message the plane keeps on its slot, as the will does for alive.
+  bool clearControlRetained(const char* topic, uint8_t qos) {
+    if (topic == NULL || topic[0] == 0) return false;
+    return publishToSlot(_control_slot, topic, "", 0, true, qos);
+  }
+  void setControlWill(const char* topic) { _control_will = topic; }
+
+  // The control slot: connected, what the broker has said about its subscriptions
+  // since it connected (MqttSubState), and how it reaches the broker ("mqtts, jwt").
+  bool controlSlotConnected() const {
+    return _control_slot >= 0 && _slots[_control_slot].connected;
+  }
+  uint8_t controlSubState() const { return _control_sub; }
+  void controlSlotLink(char* out, size_t out_size) const;
+  // The broker the control slot is running against and the way it signs in there, as
+  // the slot was started: NULL and false without a control slot.
+  const char* controlSlotUrl() const;
+  bool controlSlotUsesJwt() const;
+
+#ifdef WITH_MQTT_COMMAND
+  // The private part of every slot's client id (mqttSlotClientId); call before begin().
+  void setClientIdTag(const char* tag) {
+    strncpy(_client_tag, tag, sizeof(_client_tag) - 1);
+    _client_tag[sizeof(_client_tag) - 1] = 0;
+  }
+#endif
+
+private:
+  ControlSink* _control_sink = NULL;
+  volatile uint8_t _control_sub = MQTT_SUB_PENDING;
+#ifdef WITH_MQTT_COMMAND
+  char _client_tag[MQTT_SLOT_CLIENT_TAG_LEN + 1] = {0};
+#endif
+  const char* const* _control_topics = NULL;
+  const char* _control_will = NULL;
+  size_t _control_topic_count = 0;
+  int _control_slot = -1;
 };
 
 #endif

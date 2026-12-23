@@ -648,10 +648,64 @@ TEST(MQTTConnectionPolicy, RenewalThrottleHasExactBoundaryAndHandlesRollover) {
   EXPECT_TRUE(Policy::renewalAttemptAllowed(30000U, last));
 }
 
-TEST(MQTTConnectionPolicy, JwtClockNeedsNtpOrAReasonableWallClock) {
-  EXPECT_FALSE(Policy::jwtClockAvailable(false, Policy::kJwtClockThreshold - 1U));
-  EXPECT_TRUE(Policy::jwtClockAvailable(false, Policy::kJwtClockThreshold));
-  EXPECT_TRUE(Policy::jwtClockAvailable(true, 0U));
+using Policy::ClockTrust;
+
+TEST(ClockTrust, AJwtSlotWaitsForAClockSomebodySet) {
+  EXPECT_FALSE(Policy::jwtClockAvailable(ClockTrust::NeverSet));
+  // Kept over a soft reset, read from a chip or set by hand: good enough to try.
+  EXPECT_TRUE(Policy::jwtClockAvailable(ClockTrust::Unverified));
+  EXPECT_TRUE(Policy::jwtClockAvailable(ClockTrust::Verified));
+}
+
+TEST(ClockTrust, APasswordSlotNeedsNoClock) {
+  EXPECT_TRUE(Policy::slotMayStart(false, ClockTrust::NeverSet));
+  EXPECT_TRUE(Policy::slotMayStart(false, ClockTrust::Unverified));
+  EXPECT_TRUE(Policy::slotMayStart(false, ClockTrust::Verified));
+  EXPECT_FALSE(Policy::slotMayStart(true, ClockTrust::NeverSet));
+  EXPECT_TRUE(Policy::slotMayStart(true, ClockTrust::Unverified));
+  EXPECT_TRUE(Policy::slotMayStart(true, ClockTrust::Verified));
+}
+
+TEST(ClockTrust, OnlyAServersAnswerVerifies) {
+  EXPECT_FALSE(Policy::clockVerified(ClockTrust::NeverSet));
+  EXPECT_FALSE(Policy::clockVerified(ClockTrust::Unverified));
+  EXPECT_TRUE(Policy::clockVerified(ClockTrust::Verified));
+
+  EXPECT_EQ(ClockTrust::Verified, Policy::clockTrustAfterSync(ClockTrust::NeverSet, true, false));
+  EXPECT_EQ(ClockTrust::Verified, Policy::clockTrustAfterSync(ClockTrust::Unverified, true, false));
+  EXPECT_EQ(ClockTrust::Verified, Policy::clockTrustAfterSync(ClockTrust::Verified, true, true));
+}
+
+TEST(ClockTrust, AFallbackClockIsBelievedButNotVerified) {
+  EXPECT_EQ(ClockTrust::Unverified,
+            Policy::clockTrustAfterSync(ClockTrust::NeverSet, false, true));
+  EXPECT_EQ(ClockTrust::Unverified,
+            Policy::clockTrustAfterSync(ClockTrust::Unverified, false, true));
+}
+
+TEST(ClockTrust, NoServerAndNoClockChangesNothing) {
+  EXPECT_EQ(ClockTrust::NeverSet,
+            Policy::clockTrustAfterSync(ClockTrust::NeverSet, false, false));
+  EXPECT_EQ(ClockTrust::Unverified,
+            Policy::clockTrustAfterSync(ClockTrust::Unverified, false, false));
+}
+
+TEST(ClockTrust, AClockSetByHandLetsTheJwtSlotsRun) {
+  const ClockTrust after = Policy::clockTrustAfterManualSet(ClockTrust::NeverSet);
+  EXPECT_EQ(ClockTrust::Unverified, after);
+  EXPECT_TRUE(Policy::jwtClockAvailable(after));
+  // No server has confirmed it: the NTP retry goes on.
+  EXPECT_FALSE(Policy::clockVerified(after));
+  EXPECT_EQ(ClockTrust::Unverified, Policy::clockTrustAfterManualSet(ClockTrust::Unverified));
+  EXPECT_EQ(ClockTrust::Verified, Policy::clockTrustAfterManualSet(ClockTrust::Verified));
+}
+
+TEST(ClockTrust, OneAnswerVerifiesForGood) {
+  // The hourly refresh reaching no server does not start the 30 s asking again.
+  EXPECT_EQ(ClockTrust::Verified,
+            Policy::clockTrustAfterSync(ClockTrust::Verified, false, true));
+  EXPECT_EQ(ClockTrust::Verified,
+            Policy::clockTrustAfterSync(ClockTrust::Verified, false, false));
 }
 
 TEST(MQTTConnectionPolicy, WifiBackoffLadderStartsAtFifteenSecondsAndSaturates) {
@@ -1114,44 +1168,226 @@ TEST(RenewalGuard, FailedOwedReconnectIsRetriedByTheRenewalPathUnderTheGuard) {
 
 using Policy::ClockSource;
 
-// 2026-01-01, the bridge's plausibility floor, and the 2024 placeholder
-// ESP32RTCClock::begin() stamps into libc on a power-on reset.
+// 2026-01-01, the bridge's plausibility floor, and what ESP32RTCClock::begin() stamps
+// into libc on a power-on reset (RTC_TIME_MIN, 1 March 2026): past the floor, so only
+// clockNeverSet() tells it from a clock somebody set.
 static const uint32_t kFloor = 1767225600;
-static const uint32_t kPowerOnPlaceholder = 1715770351;
-static const uint32_t kPlausibleNow = 1786000000;
+static const uint32_t kPowerOn = Policy::kPowerOnClockEpoch;
+static const uint32_t kPlausibleNow = 1795000000;
+static const uint32_t kMargin = Policy::kClockNeverSetMarginSecs;
+
+TEST(FallbackClock, ThePowerOnValueIsTheBoardsOwn) {
+  // The number in ESP32Board.h; MQTTBridge.cpp static_asserts the header against it.
+  EXPECT_EQ(1772323200u, Policy::kPowerOnClockEpoch);
+  EXPECT_GT(Policy::kPowerOnClockEpoch, kFloor);
+}
+
+TEST(ClockNeverSet, ThePlaceholderCountingUpWasNeverSet) {
+  EXPECT_TRUE(Policy::clockNeverSet(kPowerOn, kPowerOn, 0));
+  EXPECT_TRUE(Policy::clockNeverSet(kPowerOn + 40, kPowerOn, 40));
+  // A week up, nine months short of the real date.
+  EXPECT_TRUE(Policy::clockNeverSet(kPowerOn + 7 * 86400, kPowerOn, 7 * 86400));
+  // Earlier than the placeholder is no clock either.
+  EXPECT_TRUE(Policy::clockNeverSet(kPowerOn - 1, kPowerOn, 0));
+  EXPECT_TRUE(Policy::clockNeverSet(0, kPowerOn, 0));
+}
+
+TEST(ClockNeverSet, TheMarginIsExact) {
+  EXPECT_TRUE(Policy::clockNeverSet(kPowerOn + 30 + kMargin, kPowerOn, 30));
+  EXPECT_FALSE(Policy::clockNeverSet(kPowerOn + 30 + kMargin + 1, kPowerOn, 30));
+}
+
+TEST(ClockNeverSet, AClockThatWasSetIsFarPastThePlaceholder) {
+  EXPECT_FALSE(Policy::clockNeverSet(kPlausibleNow, kPowerOn, 0));
+  EXPECT_FALSE(Policy::clockNeverSet(kPlausibleNow, kPowerOn, 30 * 86400));
+  // Real time restored by a soft reset: uptime starts again, the clock does not.
+  EXPECT_FALSE(Policy::clockNeverSet(kPlausibleNow + 5, kPowerOn, 5));
+}
+
+TEST(ClockNeverSet, ASoftResetDoesNotLaunderANeverSetClock) {
+  // Ten minutes up on the placeholder, then a restart: the clock comes back at
+  // placeholder + 600 with the uptime at zero. Against the placeholder that looks set;
+  // against the reading carried over the reset it does not.
+  const uint32_t carried = kPowerOn + 600;
+  EXPECT_FALSE(Policy::clockNeverSet(carried + 20, kPowerOn, 20));
+  EXPECT_TRUE(Policy::clockNeverSet(carried + 20, carried, 20));
+  EXPECT_FALSE(Policy::clockNeverSet(kPlausibleNow, carried, 20));
+}
+
+TEST(ClockNeverSet, NoBaselineJudgesNothing) {
+  // A board that seeds no placeholder passes 0, and the floor alone decides.
+  EXPECT_FALSE(Policy::clockNeverSet(kPlausibleNow, 0, 3600));
+  // No wrap at the top of the range.
+  EXPECT_TRUE(Policy::clockNeverSet(0xFFFFFFFFu, 0xFFFFFFF0u, 0xFFFFFFFFu));
+}
+
+// The board marks the placeholder it seeds and backs the clock up every second; a soft
+// reset keeps both, with or without a network, and setting the clock takes the mark away.
+TEST(ClockNeverSet, TheBoardsMarkCarriesANeverSetClockAcrossASoftReset) {
+  // Power-on: the mark is fresh and the backup holds nothing yet.
+  EXPECT_EQ(kPowerOn, Policy::neverSetClockBaseline(true, false, 0xDEADBEEFu));
+  EXPECT_EQ(kPowerOn, Policy::neverSetClockBaseline(true, true, kPowerOn));
+  EXPECT_EQ(kPowerOn, Policy::neverSetClockBaseline(true, true, 1715770351u));
+  // Ten minutes on the placeholder, a soft reset, twenty seconds up: the backup has
+  // followed the clock, and the reading is still nobody's.
+  const uint32_t reading = kPowerOn + 600 + 20;
+  const uint32_t baseline = Policy::neverSetClockBaseline(true, true, reading - 1);
+  EXPECT_EQ(reading - 1, baseline);
+  EXPECT_TRUE(Policy::clockNeverSet(reading, baseline, 0));
+  // A clock chip on the same board reads a time somebody set.
+  EXPECT_FALSE(Policy::clockNeverSet(kPlausibleNow, baseline, 0));
+  // Once the clock is set the mark is gone, and no reading is a placeholder: not the
+  // backup's own, and not one a minute past the power-on value.
+  EXPECT_EQ(0u, Policy::neverSetClockBaseline(false, true, kPlausibleNow));
+  EXPECT_FALSE(Policy::clockNeverSet(kPlausibleNow, Policy::neverSetClockBaseline(false, true, kPlausibleNow), 0));
+  EXPECT_FALSE(Policy::clockNeverSet(kPowerOn + 60, Policy::neverSetClockBaseline(false, true, kPowerOn + 60), 0));
+  EXPECT_EQ(Policy::ClockSource::None,
+            Policy::chooseFallbackClock(false, reading, 0, kFloor, baseline, 0));
+  EXPECT_EQ(Policy::ClockSource::System,
+            Policy::chooseFallbackClock(false, kPlausibleNow, 0, kFloor,
+                                        Policy::neverSetClockBaseline(false, true, kPlausibleNow), 0));
+}
 
 TEST(FallbackClock, PrefersTheSystemClockWhenItIsUsable) {
   // A clock SNTP set recently outranks an RTC that may have drifted.
   EXPECT_EQ(ClockSource::System,
-            Policy::chooseFallbackClock(false, kPlausibleNow, kPlausibleNow - 900, kFloor));
+            Policy::chooseFallbackClock(false, kPlausibleNow, kPlausibleNow - 900, kFloor,
+                                        kPowerOn, 3600));
 }
 
-TEST(FallbackClock, FallsBackToTheRtcOnAColdBoot) {
-  // The case the system-clock-only check missed: libc holds the power-on
-  // placeholder while a detected chip holds real time.
+TEST(FallbackClock, ANeverSetSystemClockIsNotAClock) {
+  // The lockout: a power cycle, no NTP server in reach, and logins minted from March.
+  EXPECT_EQ(ClockSource::None,
+            Policy::chooseFallbackClock(false, kPowerOn + 45, 0, kFloor, kPowerOn, 45));
+  // A board without a chip hands the same system clock in as its RTC.
+  EXPECT_EQ(ClockSource::None,
+            Policy::chooseFallbackClock(false, kPowerOn + 45, kPowerOn + 45, kFloor,
+                                        kPowerOn, 45));
+  EXPECT_EQ(ClockSource::None,
+            Policy::chooseFallbackClock(false, kPowerOn + 86400, kPowerOn + 86400, kFloor,
+                                        kPowerOn, 86400));
+}
+
+TEST(FallbackClock, AValidChipWinsOverANeverSetSystemClock) {
+  // A cold boot: libc holds the placeholder while a detected chip holds real time.
   EXPECT_EQ(ClockSource::Rtc,
-            Policy::chooseFallbackClock(false, kPowerOnPlaceholder, kPlausibleNow, kFloor));
+            Policy::chooseFallbackClock(false, kPowerOn + 45, kPlausibleNow, kFloor,
+                                        kPowerOn, 45));
+}
+
+TEST(FallbackClock, AClockThatSurvivedASoftResetIsKept) {
+  EXPECT_EQ(ClockSource::System,
+            Policy::chooseFallbackClock(false, kPlausibleNow, 0, kFloor, kPowerOn, 12));
+  EXPECT_EQ(ClockSource::System,
+            Policy::chooseFallbackClock(false, kPlausibleNow, kPlausibleNow, kFloor,
+                                        kPowerOn, 12));
 }
 
 TEST(FallbackClock, NothingUsableStaysUnsynced) {
   EXPECT_EQ(ClockSource::None,
-            Policy::chooseFallbackClock(false, kPowerOnPlaceholder, kPowerOnPlaceholder, kFloor));
+            Policy::chooseFallbackClock(false, kFloor - 5, kFloor - 5, kFloor, 0, 0));
   // rtc_time 0 is how a board with no clock to consult is passed in.
   EXPECT_EQ(ClockSource::None,
-            Policy::chooseFallbackClock(false, kPowerOnPlaceholder, 0, kFloor));
+            Policy::chooseFallbackClock(false, kFloor - 5, 0, kFloor, 0, 0));
 }
 
 TEST(FallbackClock, ServerValidationNeverAcceptsALocalClock) {
   // `set mqtt.ntp` asks whether that host answers. No clock can answer for it,
-  // however plausible — this is the path where a typo has to fail.
+  // however plausible: this is the path where a typo has to fail.
   EXPECT_EQ(ClockSource::None,
-            Policy::chooseFallbackClock(true, kPlausibleNow, kPlausibleNow, kFloor));
+            Policy::chooseFallbackClock(true, kPlausibleNow, kPlausibleNow, kFloor,
+                                        kPowerOn, 3600));
 }
 
 TEST(FallbackClock, TheFloorItselfIsAccepted) {
-  EXPECT_EQ(ClockSource::System, Policy::chooseFallbackClock(false, kFloor, 0, kFloor));
-  EXPECT_EQ(ClockSource::Rtc, Policy::chooseFallbackClock(false, kFloor - 1, kFloor, kFloor));
-  EXPECT_EQ(ClockSource::None, Policy::chooseFallbackClock(false, kFloor - 1, kFloor - 1, kFloor));
+  // With no placeholder to judge against, as on a board that seeds none.
+  EXPECT_EQ(ClockSource::System, Policy::chooseFallbackClock(false, kFloor, 0, kFloor, 0, 0));
+  EXPECT_EQ(ClockSource::Rtc,
+            Policy::chooseFallbackClock(false, kFloor - 1, kFloor, kFloor, 0, 0));
+  EXPECT_EQ(ClockSource::None,
+            Policy::chooseFallbackClock(false, kFloor - 1, kFloor - 1, kFloor, 0, 0));
+}
+
+TEST(FallbackClock, TheSystemClockIsNotWrittenBackOnEveryRetry) {
+  // A server's answer and a chip's reading are always written.
+  EXPECT_TRUE(Policy::acceptedClockNeedsWriting(true, ClockSource::None, ClockTrust::Verified));
+  EXPECT_TRUE(Policy::acceptedClockNeedsWriting(false, ClockSource::Rtc, ClockTrust::Unverified));
+  // The system clock as its own fallback: once, so a chip gets it, then left alone.
+  EXPECT_TRUE(Policy::acceptedClockNeedsWriting(false, ClockSource::System, ClockTrust::NeverSet));
+  EXPECT_FALSE(
+      Policy::acceptedClockNeedsWriting(false, ClockSource::System, ClockTrust::Unverified));
+  EXPECT_FALSE(Policy::acceptedClockNeedsWriting(false, ClockSource::System, ClockTrust::Verified));
+}
+
+using Policy::RefusalResyncState;
+static const uint32_t kNoForcedSyncYet = 0xFFFFFFFFu;
+
+TEST(RefusalResync, NoRefusalAsksForNothing) {
+  RefusalResyncState st = {};
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 0, false, kNoForcedSyncYet));
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 3, true, kNoForcedSyncYet));
+}
+
+TEST(RefusalResync, TheFirstRefusalOfAStreakAsksWhateverTheClock) {
+  RefusalResyncState st = {};
+  Policy::refusalStreakNote(st);
+  EXPECT_TRUE(Policy::refusalResyncDue(st, 0, false, kNoForcedSyncYet));
+  // A verified clock too: the broker may be right.
+  EXPECT_TRUE(Policy::refusalResyncDue(st, 0, true, kNoForcedSyncYet));
+}
+
+TEST(RefusalResync, NotOncePerAttempt) {
+  RefusalResyncState st = {};
+  Policy::refusalStreakNote(st);
+  Policy::refusalResyncTaken(st, 1);
+  // Refused twice more on the same backoff step, long after the sync.
+  Policy::refusalStreakNote(st);
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 1, false, 600));
+  Policy::refusalStreakNote(st);
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 1, false, 6000));
+}
+
+TEST(RefusalResync, AnUnverifiedClockAsksAgainOnEachBackoffStep) {
+  RefusalResyncState st = {};
+  Policy::refusalStreakNote(st);
+  Policy::refusalResyncTaken(st, 1);
+  Policy::refusalStreakNote(st);
+  EXPECT_TRUE(Policy::refusalResyncDue(st, 2, false, 600));
+  Policy::refusalResyncTaken(st, 2);
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 2, false, 600));
+  // The ladder ends at step 4 and stays there: one sync, then no more.
+  Policy::refusalResyncTaken(st, 4);
+  Policy::refusalStreakNote(st);
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 4, false, 600));
+}
+
+TEST(RefusalResync, AVerifiedClockAsksOncePerStreak) {
+  RefusalResyncState st = {};
+  Policy::refusalStreakNote(st);
+  Policy::refusalResyncTaken(st, 0);
+  Policy::refusalStreakNote(st);
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 1, true, 600));
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 4, true, 86400));
+  // A connection ends the streak, and the next refusal starts a new one.
+  Policy::refusalStreakEnded(st);
+  EXPECT_FALSE(Policy::refusalResyncDue(st, 0, true, 86400));
+  Policy::refusalStreakNote(st);
+  EXPECT_TRUE(Policy::refusalResyncDue(st, 0, true, 86400));
+}
+
+TEST(RefusalResync, SlotsRefusedTogetherShareOneSync) {
+  RefusalResyncState other = {};
+  Policy::refusalStreakNote(other);
+  EXPECT_FALSE(Policy::refusalResyncDue(other, 0, false, 0));
+  EXPECT_FALSE(Policy::refusalResyncDue(other, 0, false, Policy::kRefusalResyncMinGapSecs - 1));
+  EXPECT_TRUE(Policy::refusalResyncDue(other, 0, false, Policy::kRefusalResyncMinGapSecs));
+}
+
+TEST(RefusalResync, TheRefusalCountSaturates) {
+  RefusalResyncState st = {};
+  for (int i = 0; i < 300; i++) Policy::refusalStreakNote(st);
+  EXPECT_EQ(255, st.refused);
+  EXPECT_TRUE(Policy::refusalResyncDue(st, 0, true, kNoForcedSyncYet));
 }
 
 int main(int argc, char** argv) {

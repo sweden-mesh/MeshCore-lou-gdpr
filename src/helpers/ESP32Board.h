@@ -17,6 +17,8 @@
 #include <driver/rtc_io.h>
 #include <helpers/KeyValueStore.h>
 
+struct OtaUmResult;
+
 class ESP32Board : public mesh::MainBoard {
 protected:
   uint8_t startup_reason;
@@ -172,6 +174,19 @@ public:
   // current_ver must have static lifetime, like FIRMWARE_VERSION.
   void otaCheck(uint8_t channel, const char* current_ver, char reply[],
                 bool report_to_serial = false) override;
+  bool otaNeedsUpdateMode() override;
+  bool otaImagePending() override;
+  // Update mode (OtaUpdateMode.h): the request arms the RTC trigger and restarts; the boot
+  // takes it, spent whatever it says, before anything else reads it.
+  void otaRebootIntoUpdateMode(uint8_t channel);
+  bool otaUpdateModeTake(uint8_t* channel, uint8_t* counter);
+  // What the last update mode left (OtaUpdateMode.h), until it is cleared.
+  bool otaUpdateModeResult(OtaUmResult* out);
+  void otaUpdateModeResultClear();
+  // The update-mode boot: the network link, the fetch, a restart. Never returns.
+  void otaUpdateModeRun(uint8_t channel, uint8_t counter, const char* wifi_ssid,
+                        const char* wifi_password, uint8_t wifi_tx_power, uint8_t wifi_power_save,
+                        const char* current_ver);
   // Heavy body (TLS + JSON / HTTPUpdate). Runs in a dedicated large-stack task
   // spawned by otaFromManifest() — public only so that task entry point can call
   // it; not meant to be invoked directly.
@@ -218,12 +233,20 @@ public:
   }
 };
 
-// The time ESP32RTCClock restores after a reset, in RTC memory that a reset does
-// not clear. Defined once, in ESP32Board.cpp: the inline members below run in
-// every translation unit that uses them and must all see the same backup.
+#include <helpers/RtcBackup.h>
+
+// Defined once, in ESP32Board.cpp: every file that includes this header reads and writes
+// the same two words of RTC memory.
 extern uint32_t _rtc_backup_time;
 extern uint32_t _rtc_backup_magic;
+// RTC_UNSET_MAGIC while the clock is the RTC_TIME_MIN seed counting up, which the backup
+// carries across a soft reset like any other time.
+extern uint32_t _rtc_backup_unset;
+// The check word of _rtc_backup_time (helpers/RtcBackup.h): a time whose check does not fit was
+// not written by this image.
+extern uint32_t _rtc_backup_check;
 #define RTC_BACKUP_MAGIC  0xAA55CC33
+#define RTC_UNSET_MAGIC   0x4E53434B
 #define RTC_TIME_MIN      1772323200  // 1 Mar 2026
 
 class ESP32RTCClock : public mesh::RTCClock {
@@ -237,10 +260,15 @@ public:
     // All other resets (power-on, crash, WDT, brownout) lose system time.
     // Restore from RTC backup if valid, otherwise use hardcoded seed.
     struct timeval tv;
-    if (_rtc_backup_magic == RTC_BACKUP_MAGIC && _rtc_backup_time > RTC_TIME_MIN) {
+    // lou: only a time that can be one (helpers/RtcBackup.h). A word left by another image was
+    // taken for the clock on 2026-12-04 and started a radio in 2072.
+    if (rtcBackupUsable(_rtc_backup_magic == RTC_BACKUP_MAGIC, _rtc_backup_time, _rtc_backup_check,
+                        rtcBuildDayEpoch(__DATE__))) {
       tv.tv_sec = _rtc_backup_time;
+      _rtc_backup_check = rtcBackupCheckOf(_rtc_backup_time);
     } else {
       tv.tv_sec = RTC_TIME_MIN;
+      _rtc_backup_unset = RTC_UNSET_MAGIC;
     }
     tv.tv_usec = 0;
     settimeofday(&tv, NULL);
@@ -256,13 +284,16 @@ public:
     tv.tv_usec = 0;
     settimeofday(&tv, NULL);
     _rtc_backup_time = time;
+    _rtc_backup_check = rtcBackupCheckOf(time);
     _rtc_backup_magic = RTC_BACKUP_MAGIC;
+    _rtc_backup_unset = 0;
   }
   void tick() override {
     time_t now;
     time(&now);
     if (now > RTC_TIME_MIN && (uint32_t)now != _rtc_backup_time) {
       _rtc_backup_time = (uint32_t)now;
+      _rtc_backup_check = rtcBackupCheckOf((uint32_t)now);
       _rtc_backup_magic = RTC_BACKUP_MAGIC;
     }
   }

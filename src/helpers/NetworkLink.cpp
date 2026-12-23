@@ -3,7 +3,7 @@
 #if defined(ESP_PLATFORM)
 
 #include "LinkStallPolicy.h"
-#include "MQTTConnectionPolicy.h"
+#include <helpers/MQTTConnectionPolicy.h>
 #include "WifiPowerSavePolicy.h"
 #include "WifiTxPowerPolicy.h"
 

@@ -1,3 +1,145 @@
+# MeshCore-lou-gdpr: the lou firmware on the GDPR Observer
+
+**This repository is the lou firmware (auto-reply, signed remote control, signed pull OTA, auto-scope) on
+[MeshCore-observer-gdpr](https://github.com/sweden-mesh/MeshCore-observer-gdpr)**, the MeshCore Observer that
+lets the owner withhold personal data from MQTT. It is not the official MeshCore and not the gdpr fork itself.
+
+- **Base:** the gdpr fork's release tag `gdpr-v1.19.0-1`. Later gdpr tags come in by the upstream sync (never
+  the gdpr fork's branches, never agessaman directly).
+- **Shared code:** [lou-lib](https://github.com/sweden-mesh/lou-lib), pinned in `platformio.ini`
+  (`[lou] lib = https://github.com/sweden-mesh/lou-lib.git#lou-24rc1`). A local checkout:
+  `[lou]` / `lib = symlink://../lou-lib` in `platformio.local.ini`. `tools/lou-tests.sh` copies lou-lib's host
+  suites into `test/`; `tools/lou-tool.sh <tool>` runs lou-lib's tools.
+- **Releases:** none yet. This repository never publishes to the gdpr fork's own OTA channel: the gdpr fork's
+  release and upload workflows are removed here.
+
+The lou documentation is in [docs/fork.md](docs/fork.md), [docs/autoreply.md](docs/autoreply.md),
+[docs/mqtt-control.md](docs/mqtt-control.md) and [docs/ota.md](docs/ota.md); what the gdpr settings withhold is
+in [docs/gdpr.md](docs/gdpr.md).
+
+## Files changed over gdpr-v1.19.0-1
+
+The lou hooks, the same per-base files as MeshCore-lou-observer. `git diff gdpr-v1.19.0-1..main --stat`
+touches only these. A = added, M = changed, D = removed.
+
+- M `build.sh`
+- M `CONTRIBUTING.md`
+- A `docs/autoreply.md`
+- A `docs/auto-scope-guide.md`
+- A `docs/auto_scope.md`
+- M `docs/cli_commands.md`
+- M `docs/faq.md`
+- A `docs/filter.md`
+- A `docs/fork-contributing.md`
+- A `docs/fork.md`
+- A `docs/fork-overview.md`
+- M `docs/kiss_modem_protocol.md`
+- A `docs/mqtt-control.md`
+- A `docs/ota.md`
+- A `docs/quick-check-guide.md`
+- A `docs/radio_presets.md`
+- A `docs/upkeep.md`
+- A `examples/simple_repeater/AutoReply.cpp`
+- A `examples/simple_repeater/AutoReply.h`
+- A `examples/simple_repeater/AutoReplyHooks.cpp`
+- A `examples/simple_repeater/AutoScopeHooks.cpp`
+- A `examples/simple_repeater/FilterHooks.cpp`
+- A `examples/simple_repeater/Fork.cpp`
+- A `examples/simple_repeater/Fork.h`
+- A `examples/simple_repeater/ForkOta.cpp`
+- M `examples/simple_repeater/main.cpp`
+- A `examples/simple_repeater/MeshAliveHooks.cpp`
+- A `examples/simple_repeater/MqttCommandHooks.cpp`
+- A `examples/simple_repeater/MqttControl.cpp`
+- A `examples/simple_repeater/MqttControl.h`
+- A `examples/simple_repeater/MqttRelayHooks.cpp`
+- M `examples/simple_repeater/MyMesh.cpp`
+- M `examples/simple_repeater/MyMesh.h`
+- A `examples/simple_repeater/UpkeepHooks.cpp`
+- M `examples/simple_room_server/main.cpp`
+- M `examples/simple_room_server/MyMesh.h`
+- D `.github/workflows/build-companion-firmwares.yml`
+- D `.github/workflows/build-observer-firmwares-beta.yml`
+- D `.github/workflows/build-observer-firmwares.yml`
+- D `.github/workflows/build-repeater-firmwares.yml`
+- D `.github/workflows/build-room-server-firmwares.yml`
+- D `.github/workflows/firmware-builder.yml`
+- A `.github/workflows/firmware-page.yml`
+- A `.github/workflows/fork-files.yml`
+- A `.github/workflows/fork-matrix.yml`
+- A `.github/workflows/fork-pr.yml`
+- D `.github/workflows/github-pages.yml`
+- M `.github/workflows/run-unit-tests.yml`
+- D `.github/workflows/stale-bot.yml`
+- D `.github/workflows/sync-flasher-content.yml`
+- A `.github/workflows/upstream.yml`
+- M `.gitignore`
+- A `include/ForkFeatures.h`
+- M `lib/PsychicMqttClient/src/PsychicMqttClient.cpp`
+- M `lib/PsychicMqttClient/src/PsychicMqttClient.h`
+- M `platformio.ini`
+- M `README.md`
+- A `scripts/boards-core.txt`
+- A `scripts/fork-check.sh`
+- A `scripts/fork-files.txt`
+- A `scripts/fork-sync.sh`
+- M `scripts/generate_cert_bundle.py`
+- M `scripts/tests/test_build_reduced_tls.py`
+- D `scripts/verify_ota_channel.py`
+- M `src/Dispatcher.h`
+- M `src/helpers/AutoDiscoverRTCClock.cpp`
+- M `src/helpers/bridges/MQTTBridge.cpp`
+- M `src/helpers/bridges/MQTTBridge.h`
+- M `src/helpers/bridges/MQTTErrorLabels.h`
+- M `src/helpers/CommonCLI.cpp`
+- M `src/helpers/CommonCLI.h`
+- M `src/helpers/ESP32Board.cpp`
+- M `src/helpers/ESP32Board.h`
+- M `src/helpers/ESP32ManifestOTA.cpp`
+- M `src/helpers/MQTTConnectionPolicy.h`
+- A `src/helpers/MqttControlSlotRepair.h`
+- M `src/helpers/MQTTDefaults.h`
+- D `src/helpers/MQTTObserverValidation.h`
+- D `src/helpers/MQTTPacketFilter.h`
+- M `src/helpers/MQTTPrefsCodec.h`
+- M `src/helpers/MQTTPresets.h`
+- D `src/helpers/MQTTReplyFormat.h`
+- M `src/helpers/MQTTTopicRouter.h`
+- M `src/helpers/NetworkLink.cpp`
+- M `src/helpers/NetworkPolicy.h`
+- M `src/helpers/ObserverCLI.cpp`
+- M `src/helpers/RegionMap.cpp`
+- M `src/helpers/RegionMap.h`
+- A `src/helpers/RtcBackup.h`
+- M `src/helpers/ui/server/UITask.h`
+- M `src/helpers/ui/ST7735Display.cpp`
+- M `src/MeshCore.h`
+- A `test/data/build-matrix-companion.txt`
+- A `test/data/build-matrix-core.txt`
+- A `test/data/build-matrix-observer.txt`
+- M `test/mocks/Arduino.h`
+- M `test/README.md`
+- M `test/test_mqtt_connection_policy/test_mqtt_connection_policy.cpp`
+- M `test/test_mqtt_error_labels/test_mqtt_error_labels.cpp`
+- M `test/test_mqtt_payload_builder/test_mqtt_payload_builder.cpp`
+- M `test/test_mqtt_prefs_serializer/test_mqtt_prefs_serializer.cpp`
+- M `test/test_mqtt_presets/test_mqtt_presets.cpp`
+- M `test/test_network_policy/test_network_policy.cpp`
+- A `test/test_rtc_backup/test_rtc_backup.cpp`
+- A `tools/lou-tests.sh`
+- A `tools/lou-tool.sh`
+- M `variants/lilygo_tlora_v2_1/target.cpp`
+
+Removed workflows: the gdpr fork's release builders (`build-observer-firmwares.yml`,
+`build-observer-firmwares-beta.yml`), its flasher sync (`sync-flasher-content.yml`), and upstream's release
+builders (`firmware-builder.yml` and its three callers), so that no workflow here can release or upload.
+`src/helpers/MQTTConnectionPolicy.h` is also in lou-lib; the copy here is lou-lib's plus the gdpr fork's
+Wi-Fi reconnect additions.
+
+---
+
+> **Below this line: the gdpr fork's README, unchanged.**
+
 # ⚠️ MeshCore Observer, GDPR edition
 
 **This is the MeshCore MQTT Observer with one addition: the owner decides what personal data it forwards to

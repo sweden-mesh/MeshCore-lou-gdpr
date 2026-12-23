@@ -379,6 +379,11 @@ public:
     return false;
   };
 
+  // `time <epoch>` or `clock sync` has just set the clock. WITH_MQTT_BRIDGE builds
+  // override: tokens minted from the old time are made again at once.
+  virtual void clockSetByHand() {
+  };
+
   // Browser-based config portal (ESP32 WITH_MQTT_BRIDGE builds override).
   // force_ap=true requests the SoftAP setup portal even when WiFi is configured.
   // Returns true if handled (reply filled either way when true).
@@ -499,12 +504,14 @@ public:
   bool savePrefs(FILESYSTEM* _fs, bool save_mqtt = false);
   void handleCommand(uint32_t sender_timestamp, char* command, char* reply);
   mesh::MainBoard* getBoard() { return _board; }
-  uint8_t buildAdvertData(uint8_t node_type, uint8_t* app_data);
+  uint8_t buildAdvertData(uint8_t node_type, uint8_t* app_data, uint16_t feat2 = 0);
 #ifdef WITH_MQTT_BRIDGE
   // Observer config (MQTT/WiFi/timezone/SNMP/alert), persisted to /mqtt.json.
   // Exposed so the app can hand it to MQTTBridge/AlertReporter, which read these
   // fields directly (they no longer live in NodePrefs).
   MQTTPrefs* getObserverPrefs() const { return const_cast<ObserverConfig&>(_observer).prefs(); }
   bool saveObserverPrefs(FILESYSTEM* fs) { return _observer.saveMQTTPrefs(fs); }
+  // The settings file could not be read and the node runs on defaults: nothing is saved.
+  bool observerPrefsHeld() const { return _observer.isHeld(); }
 #endif
 };

@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "MQTTObserverValidation.h"
+#include <helpers/MQTTObserverValidation.h>
 #include "MQTTTopicTemplate.h"
 
 // Pure MQTT publication-topic policy shared by MQTTBridge and the native tests.

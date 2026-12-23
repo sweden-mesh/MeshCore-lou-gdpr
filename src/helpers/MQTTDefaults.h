@@ -5,8 +5,8 @@
 #include <string.h>
 #include <MeshCore.h>
 #include "CommonCLI.h"
-#include "MQTTPacketFilter.h"
-#include "MQTTConnectionPolicy.h"
+#include <helpers/MQTTPacketFilter.h>
+#include <helpers/MQTTConnectionPolicy.h>
 #include "MQTTNeighborsPolicy.h"
 #include "MQTTPresets.h"
 

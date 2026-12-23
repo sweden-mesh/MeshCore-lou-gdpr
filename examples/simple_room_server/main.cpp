@@ -10,6 +10,7 @@
 #endif
 
 #ifdef DISPLAY_CLASS
+  // The UITask itself is the variant's (target.cpp) from MeshCore 1.19.
   static bool display_ready = false;
 #endif
 

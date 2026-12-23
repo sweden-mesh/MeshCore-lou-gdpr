@@ -56,6 +56,7 @@
 #include <helpers/RegionMap.h>
 #include <helpers/RoutingPolicy.h>
 #include "RateLimiter.h"
+#include "Fork.h"
 
 
 struct RepeaterStats {
@@ -101,6 +102,8 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
     , public WebConfigServer::Callbacks
 #endif
 {
+  friend class Fork;
+  Fork fork { *this };
   FILESYSTEM* _fs;
   uint32_t last_millis;
   uint64_t uptime_millis;
@@ -314,6 +317,8 @@ protected:
   void onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender_idx, const uint8_t* secret, uint8_t* data, size_t len) override;
   bool onPeerPathRecv(mesh::Packet* packet, int sender_idx, const uint8_t* secret, uint8_t* path, uint8_t path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) override;
   void onControlDataRecv(mesh::Packet* packet) override;
+  int searchChannelsByHash(const uint8_t* hash, mesh::GroupChannel channels[], int max_matches) override { return fork.searchChannelsByHash(hash, channels, max_matches); }
+  void onGroupDataRecv(mesh::Packet* packet, uint8_t type, const mesh::GroupChannel& channel, uint8_t* data, size_t len) override { fork.onGroupDataRecv(packet, type, channel, data, len); }
 
   void sendFloodReply(mesh::Packet* packet, unsigned long delay_millis, uint8_t path_hash_size);
 
@@ -409,7 +414,7 @@ public:
   void saveIdentity(const mesh::LocalIdentity& new_id) override;
   void clearStats() override;
 
-  void handleCommand(uint32_t sender_timestamp, char* command, char* reply);
+  void handleCommand(uint32_t sender_timestamp, char* command, char* reply, bool mesh_admin = false);
   void loop();
 
 #if defined(WITH_BRIDGE)
@@ -418,10 +423,14 @@ public:
   void restartBridgeSlot(int slot) override { _bridge_ctl.restartSlot(*this, bridge, slot); }
 
   // ObserverBridgeControl hooks
-  MQTTBridge* newBridge() { return new MQTTBridge(this, _cli.getObserverPrefs(), _mgr, getRTCClock(), &self_id); }
+  // The fork attaches once per bridge object, before its first begin(): the client-id tag and the command plane.
+  MQTTBridge* newBridge() {
+    MQTTBridge* b = new MQTTBridge(this, _cli.getObserverPrefs(), _mgr, getRTCClock(), &self_id);
+    if (b) fork.attachBridge(b);
+    return b;
+  }
   void prepareBridgeStart(MQTTBridge* b, bool restart);
   void setAlertBridge(MQTTBridge* b) { _alerter.setBridge(b); }
-  bool flashFromManifest(char* reply);
   bool isDeferredOtaUpdatePending() override { return _bridge_ctl.otaPending(_ota_update_at); }
   void rebootForSelfHeal() { _cli.getBoard()->reboot(); }
   bool isOtaInProgress() {
@@ -494,6 +503,10 @@ public:
     // here), and blocking up to 30 s would stall mesh/radio forwarding. Returns
     // true once queued; verify with `get mqtt.ntp.diag`.
     return bridge->requestForcedNtpSync(0);
+  }
+
+  void clockSetByHand() override {
+    if (bridge) bridge->noteManualClockSet();
   }
 
   bool runMqttNtpDiag(char* reply, size_t reply_size, bool verbose) override {

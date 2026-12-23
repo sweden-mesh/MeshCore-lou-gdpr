@@ -124,9 +124,11 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
     }
   }
   if (client == NULL) {
+    if (fork.loginRefused(sender)) return 0;
     uint8_t perms;
     if (strcmp((char *)data, _prefs.password) == 0) { // check for valid admin password
       perms = PERM_ACL_ADMIN;
+      fork.loginPassed(sender);
     } else if (_prefs.ro_password[0] && strcmp((char *)data, _prefs.ro_password) == 0) { // check read-only password
       perms = PERM_ACL_READ_ONLY;
     } else if (strcmp((char *)data, _prefs.guest_password) == 0) { // check guest password
@@ -135,6 +137,7 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
 #if MESH_DEBUG
       MESH_DEBUG_PRINTLN("Invalid password: %s", data);
 #endif
+      fork.loginFailed(sender);
       return 0;
     }
 
@@ -560,9 +563,9 @@ int MyMesh::handleRequest(ClientInfo *from, uint32_t sender_timestamp, uint8_t r
 
 mesh::Packet *MyMesh::createSelfAdvert() {
   uint8_t app_data[MAX_ADVERT_DATA_SIZE];
-  uint8_t app_data_len = _cli.buildAdvertData(ADV_TYPE_REPEATER, app_data);
+  uint8_t app_data_len = _cli.buildAdvertData(ADV_TYPE_REPEATER, app_data, fork.advertFeat2());
 
-  return createAdvert(self_id, app_data, app_data_len);
+  return fork.stampAdvert(createAdvert(self_id, app_data, app_data_len));
 }
 
 File MyMesh::openAppend(const char *fname) {
@@ -637,7 +640,7 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
       return false;
     }
   }
-  return true;
+  return fork.allowForward(packet);
 }
 
 const char *MyMesh::getLogDateTime() {
@@ -775,7 +778,7 @@ int MyMesh::calcRxDelay(float score, uint32_t air_time) const {
 
 uint32_t MyMesh::getRetransmitDelay(const mesh::Packet *packet) {
   uint32_t t = (_radio->getEstAirtimeFor(packet->getPathByteLen() + packet->payload_len + 2) * _prefs.tx_delay_factor);
-  return getRNG()->nextInt(0, 5*t + 1);
+  return fork.stretchDelay(getRNG()->nextInt(0, 5*t + 1));
 }
 uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
   uint32_t t = (_radio->getEstAirtimeFor(packet->getPathByteLen() + packet->payload_len + 2) * _prefs.direct_tx_delay_factor);
@@ -794,6 +797,8 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
   } else {
     recv_pkt_region = NULL;
   }
+  fork.onHeard(pkt);
+  if (fork.onRecvPacket(pkt)) return ACTION_RELEASE;
   return Mesh::onRecvPacket(pkt);
 }
 
@@ -801,6 +806,7 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
                             uint8_t *data, size_t len) {
   if (packet->getPayloadType() == PAYLOAD_TYPE_ANON_REQ) { // received an initial request by a possible admin
                                                            // client (unknown at this stage)
+    if (fork.onAnonRequest(packet, secret, sender, data, len)) return;
     uint32_t timestamp;
     memcpy(&timestamp, data, 4);
 
@@ -851,6 +857,7 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
 
 int MyMesh::searchPeersByHash(const uint8_t *hash) {
   int n = 0;
+  n += fork.searchPeers(hash, matching_peer_indexes, MAX_CLIENTS);
 #if defined(WITH_MQTT_NEIGHBORS)
   // While a neighbor-scope discovery is active, overlay the heard neighbours
   // that are NOT already ACL clients so their RESPONSE packets can be decoded.
@@ -876,6 +883,7 @@ int MyMesh::searchPeersByHash(const uint8_t *hash) {
 
 void MyMesh::getPeerSharedSecret(uint8_t *dest_secret, int peer_idx) {
   int i = matching_peer_indexes[peer_idx];
+  if (fork.peerSecret(dest_secret, i)) return;
 #if defined(WITH_MQTT_NEIGHBORS)
   // Overlay entries have no precomputed shared secret; derive it on the fly.
   if (neighbor_discover_active && i >= NEIGHBOR_DISCOVER_PEER_BASE) {
@@ -904,6 +912,7 @@ static bool isShare(const mesh::Packet *packet) {
 void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32_t timestamp,
                           const uint8_t *app_data, size_t app_data_len) {
   mesh::Mesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len); // chain to super impl
+  fork.onAdvert(id, timestamp, app_data, app_data_len);
 
   // if this a zero hop advert (and not via 'Share'), add it to neighbours
   if (packet->getPathHashCount() == 0 && !isShare(packet)) {
@@ -917,6 +926,7 @@ void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32
 void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, const uint8_t *secret,
                             uint8_t *data, size_t len) {
   int i = matching_peer_indexes[sender_idx];
+  if (fork.onPeerData(packet, type, i, data, len)) return;
 #if defined(WITH_MQTT_NEIGHBORS)
   // Overlay response: a heard neighbour (not an ACL client) answering our
   // anon-regions scope query. Consume it and stop — it is not a client packet.
@@ -1019,7 +1029,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
       if (is_retry) {
         *reply = 0;
       } else {
-        handleCommand(sender_timestamp, command, reply);
+        handleCommand(sender_timestamp, command, reply, true);
       }
 #if defined(WITH_MQTT_BRIDGE) && defined(ESP_PLATFORM)
       // Send the job's result instead of "started", so one command gets one final reply.
@@ -1112,6 +1122,8 @@ bool MyMesh::onPeerPathRecv(mesh::Packet *packet, int sender_idx, const uint8_t 
                             uint8_t path_len, uint8_t extra_type, uint8_t *extra, uint8_t extra_len) {
   // TODO: prevent replay attacks
   int i = matching_peer_indexes[sender_idx];
+  bool reciprocate;
+  if (fork.onPeerPath(packet, i, path, path_len, extra_type, extra, extra_len, &reciprocate)) return reciprocate;
 
   if (i >= 0 && i < acl.getNumClients()) { // get from our known_clients table (sender SHOULD already be known in this context)
     MESH_DEBUG_PRINTLN("PATH to client, path_len=%d", (uint32_t)path_len);
@@ -1132,6 +1144,7 @@ bool MyMesh::onPeerPathRecv(mesh::Packet *packet, int sender_idx, const uint8_t 
 #define CTL_TYPE_NODE_DISCOVER_RESP  0x90
 
 void MyMesh::onControlDataRecv(mesh::Packet* packet) {
+  if (fork.onAutoScope(packet) || fork.onControlData(packet)) return;
   uint8_t type = packet->payload[0] & 0xF0;    // just test upper 4 bits
   if (type == CTL_TYPE_NODE_DISCOVER_REQ && packet->payload_len >= 6
       && !_prefs.disable_fwd && !isHiddenNode() && discover_limiter.allow(rtc_clock.getCurrentTime())) {
@@ -1356,10 +1369,6 @@ void MyMesh::prepareBridgeStart(MQTTBridge* b, bool restart) {
   (void)restart;
 #endif
 }
-
-bool MyMesh::flashFromManifest(char* reply) {
-  return _cli.getBoard()->otaFromManifest(ota_resolve_base(_ota_update_channel), getFirmwareVer(), false, reply);
-}
 #endif
 
 void MyMesh::begin(FILESYSTEM *fs) {
@@ -1367,6 +1376,9 @@ void MyMesh::begin(FILESYSTEM *fs) {
   _fs = fs;
   // load persisted prefs
   _cli.loadPrefs(_fs);
+#ifdef WITH_MQTT_BRIDGE
+  fork.otaUpdateModeBoot();
+#endif
 
 #ifdef SIM_WIFI_SSID
   // Emulator builds (Wokwi) boot with fresh NVS every run. Seed WiFi so the
@@ -1407,6 +1419,7 @@ void MyMesh::begin(FILESYSTEM *fs) {
 #endif
 
   acl.load(_fs, self_id);
+  fork.begin(_fs);
   // TODO: key_store.begin();
   region_map.load(_fs);
 
@@ -1846,7 +1859,7 @@ void MyMesh::buildStatsJson(char* buf, size_t buf_size) {
 }
 #endif
 
-void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply) {
+void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply, bool mesh_admin) {
   if (region_load_active) {
     if (StrHelper::isBlank(command)) {  // empty/blank line, signal to terminate 'load' operation
       region_map = temp_map;  // copy over the temp instance as new current map
@@ -1962,7 +1975,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
   } else if (memcmp(command, "discover.scopes", 15) == 0) {
     strcpy(reply, "Err - neighbors not enabled in this build");
 #endif
-  } else{
+  } else if (!fork.handleCommand(sender_timestamp, command, reply, mesh_admin)) {
     _cli.handleCommand(sender_timestamp, command, reply);  // common CLI commands
   }
 }
@@ -1987,6 +2000,8 @@ void MyMesh::loop() {
 #ifdef WITH_BRIDGE
   // bridge.loop() is now handled by FreeRTOS task on Core 0 - no need to call it here
 #endif
+
+  fork.loop();
 
   if (next_flood_advert && millisHasNowPassed(next_flood_advert)) {
     mesh::Packet *pkt = createSelfAdvert();
@@ -2017,8 +2032,9 @@ void MyMesh::loop() {
 #if defined(WITH_MQTT_BRIDGE) && defined(OTA_MANIFEST_BASE)
   if (_ota_update_at && millisHasNowPassed(_ota_update_at)) { // deferred `ota update`
     _ota_update_at = 0;                                       // clear timer
-    // Strict: a stopped bridge whose last stop timed out also blocks the flash.
-    _bridge_ctl.runOta(*this, bridge, true);
+    // The download runs in update mode, with neither MQTT session nor the mesh beside it.
+    drainOutbound(decltype(_bridge_ctl)::OTA_TX_DRAIN_TIMEOUT_MS);
+    board.otaRebootIntoUpdateMode(_ota_update_channel);
   }
 #endif
 
@@ -2336,11 +2352,15 @@ void MyMesh::touchNeighbourHeard(const mesh::Identity& id, uint32_t heard_timest
 // share a clock epoch. An entry heard before the clock was set holds the unset
 // default, which a synced clock turns into a ~2-year age; report those as
 // unknown instead. See UPSTREAM_BUGS.md for the monotonic fix.
+// A clock before lou-21 was built was never set: an ESP32 starts at 1 March 2026 and counts
+// up, which the JWT threshold (2025) takes for a real time.
+static const uint32_t kNeighborClockFloor = 1793491200UL;   // 2026-11-01
+
 static bool neighborHeardAgeUsable(uint32_t heard_timestamp, uint32_t now_secs) {
   if (heard_timestamp == 0 || now_secs < heard_timestamp) return false;
   // Never synced: the stamp shares this clock's boot epoch, so the delta holds.
-  if (now_secs < MQTTConnectionPolicy::kSyncedClockEpoch) return true;
-  return heard_timestamp >= MQTTConnectionPolicy::kSyncedClockEpoch;
+  if (now_secs < kNeighborClockFloor) return true;
+  return heard_timestamp >= kNeighborClockFloor;
 }
 
 // Publish-ordering: usable ages first, then most recently heard, then stronger

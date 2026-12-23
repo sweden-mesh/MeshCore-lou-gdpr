@@ -1,7 +1,7 @@
 #include "MQTTBridge.h"
 #include "MQTTErrorLabels.h"
 #include "../WifiPowerSavePolicy.h"
-#include "../MQTTConnectionPolicy.h"
+#include <helpers/MQTTConnectionPolicy.h>
 #include "../NtpClockSync.h"
 #include "../NtpSyncPolicy.h"
 #include "../NtpValidation.h"
@@ -9,8 +9,9 @@
 #include "../ObserverSelfHealRtc.h"
 #include "../MQTTNeighborsPolicy.h"
 #include "../MQTTPacketQueuePolicy.h"
-#include "../MQTTReplyFormat.h"
+#include <helpers/MQTTReplyFormat.h>
 #include "../MQTTRuntimeBufferLifecycle.h"
+#include <helpers/MQTTSlotAuth.h>
 #include "../MQTTTopicRouter.h"
 #include "../AdvertSignature.h"
 #include "../TxtDataHelpers.h"
@@ -33,6 +34,8 @@
 #include <esp_tls.h>
 #include <esp_random.h>
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
+#include "../ESP32Board.h"   // RTC_TIME_MIN, pinned against the policy's copy below
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -57,6 +60,18 @@ static void applyEffectiveOrigin(const char* node_name, const MQTTPrefs* obs, ch
   }
   dest[dest_size - 1] = '\0';
   StrHelper::stripSurroundingQuotes(dest, dest_size);
+}
+
+static_assert(MQTTConnectionPolicy::kPowerOnClockEpoch == RTC_TIME_MIN,
+              "kPowerOnClockEpoch must be what ESP32RTCClock::begin() seeds the clock with");
+
+// ESP32RTCClock::begin() restores the clock after a soft reset, so a node that ran ten
+// minutes on the power-on placeholder comes back ten minutes past it, and the placeholder
+// alone would call that a set clock. The board's mark and its backup of the clock say it.
+static uint32_t neverSetClockBaseline() {
+  return MQTTConnectionPolicy::neverSetClockBaseline(_rtc_backup_unset == RTC_UNSET_MAGIC,
+                                                     _rtc_backup_magic == RTC_BACKUP_MAGIC,
+                                                     _rtc_backup_time);
 }
 
 static const char* const kNtpBuiltinFallbacks[] = {
@@ -277,6 +292,23 @@ static void formatDuration(char* buf, size_t len, uint32_t secs) {
 }
 #endif
 
+static bool slotSignsInWithJwt(const MQTTPresetDef* preset, const char* audience) {
+  return (preset && preset->auth_type == MQTT_AUTH_JWT) || (!preset && audience[0] != '\0');
+}
+
+bool MQTTBridge::slotWaitsForClock(int index) const {
+  const MQTTSlot& slot = _slots[index];
+  return !slot.connected && !MQTTConnectionPolicy::slotMayStart(
+      slotSignsInWithJwt(slot.preset, slot.audience), _clock_trust);
+}
+
+bool MQTTBridge::slotRefusalSuspectsClock(int index) const {
+  const MQTTSlot& slot = _slots[index];
+  return MQTTErrorLabels::refusalSuspectsClock(
+      slotSignsInWithJwt(slot.preset, slot.audience), slot.last_connack_code,
+      MQTTConnectionPolicy::clockVerified(_clock_trust));
+}
+
 void MQTTBridge::formatMqttStatusReply(char* buf, size_t bufsize, const MQTTPrefs* obs) {
   if (buf == nullptr || bufsize == 0) return;
   const char* msgs = (obs && obs->mqtt_status_enabled) ? "on" : "off";
@@ -319,12 +351,11 @@ void MQTTBridge::formatMqttStatusReply(char* buf, size_t bufsize, const MQTTPref
     } else if (slot.connected) {
       name = slot.preset ? slot.preset->name : "custom";
       state = "ok";
-    } else if (slot.circuit_breaker_tripped) {
-      name = slot.preset ? slot.preset->name : "custom";
-      state = "fail";
     } else {
       name = slot.preset ? slot.preset->name : "custom";
-      state = "disc";
+      state = MQTTErrorLabels::disconnectedSlotState(
+          b->slotWaitsForClock(i), b->slotRefusalSuspectsClock(i),
+          slot.circuit_breaker_tripped);
     }
     replyAppendf(buf, bufsize, &pos, ", %d: %s (%s)", i + 1, name, state);
   }
@@ -471,10 +502,23 @@ void MQTTBridge::formatMqttStatsReply(char* buf, size_t bufsize) {
     if (!b->_slots[i].enabled || !b->_slots[i].client) continue;
     // Trailing '!' marks a disconnected slot. Appended after the counts so the
     // established "s(\d)=(\d+)/(\d+)" parsers keep matching unchanged.
+#ifdef WITH_MQTT_COMMAND
+    // The trailing word is how the slot really signs in, which no other `get` shows:
+    // a custom slot with a leftover audience is "jwt" whatever its URI says.
+    const MQTTSlot& st = b->_slots[i];
+    replyAppendf(buf, bufsize, &pos, " s%d=%lu/%lu%s %s", i + 1,
+                 st.client->getPublishOk(), st.client->getPublishErr(),
+                 st.connected ? "" : "!",
+                 mqttSlotAuthLabel(mqttSlotUsesJwt(
+                     st.preset != nullptr,
+                     st.preset && st.preset->auth_type == MQTT_AUTH_JWT,
+                     st.audience[0] != '\0')));
+#else
     replyAppendf(buf, bufsize, &pos, " s%d=%lu/%lu%s", i + 1,
                  b->_slots[i].client->getPublishOk(),
                  b->_slots[i].client->getPublishErr(),
                  b->_slots[i].connected ? "" : "!");
+#endif
   }
 }
 
@@ -498,10 +542,10 @@ bool MQTTBridge::getSlotStatusSnapshot(int slot_index, SlotStatusSnapshot* out) 
       out->state = "wait";
     } else if (slot.connected) {
       out->state = "ok";
-    } else if (slot.circuit_breaker_tripped) {
-      out->state = "fail";
     } else {
-      out->state = "disc";
+      out->state = MQTTErrorLabels::disconnectedSlotState(
+          b->slotWaitsForClock(slot_index), b->slotRefusalSuspectsClock(slot_index),
+          slot.circuit_breaker_tripped);
     }
   }
   out->publish_ok = slot.client ? slot.client->getPublishOk() : 0;
@@ -675,6 +719,9 @@ void MQTTBridge::formatSlotDiagReply(char* buf, size_t bufsize, int slot_index) 
     // out of service for the rest of the boot and its resources are retained
     // on purpose.
     state = "quarantined";
+  } else if (b->slotWaitsForClock(slot_index)) {
+    // A JWT slot is not set up on a clock nobody set, so it has no client and no error.
+    state = "no clock";
   } else if (!slot.client) {
     // Ready to connect but the client object could not be allocated.
     state = "no client";
@@ -722,6 +769,9 @@ void MQTTBridge::formatSlotDiagReply(char* buf, size_t bufsize, int slot_index) 
       } else {
         replyAppendf(buf, bufsize, &pos, ", refused: code %u", (unsigned)slot.last_connack_code);
       }
+      if (!slot.connected && b->slotRefusalSuspectsClock(slot_index)) {
+        replyAppendf(buf, bufsize, &pos, ", %s", MQTTErrorLabels::kDiagClockNotVerified);
+      }
     }
     // TLS error with human-friendly description
     if (slot.last_tls_err != 0) {
@@ -751,6 +801,8 @@ void MQTTBridge::formatSlotDiagReply(char* buf, size_t bufsize, int slot_index) 
     } else {
       replyAppendf(buf, bufsize, &pos, ", %luh ago", ago_sec / 3600);
     }
+  } else if (b->slotWaitsForClock(slot_index)) {
+    replyAppendf(buf, bufsize, &pos, ", %s", MQTTErrorLabels::kDiagClockNotSet);
   } else if (!slot.connected) {
     replyAppendf(buf, bufsize, &pos, ", no error info");
   }
@@ -830,8 +882,9 @@ MQTTBridge::MQTTBridge(MQTTBridgeHost *host, MQTTPrefs *obs, mesh::PacketManager
       _queue_count(0),
       _last_status_publish(0), _last_status_retry(0), _status_interval(300000),
       _last_ntp_sync(0), _ntp_synced(false), _ntp_validated_once(false),
-      _ntp_sync_pending(false), _slots_setup_done(false), _max_active_slots(RUNTIME_MQTT_SLOTS),
+      _clock_trust(MQTTConnectionPolicy::ClockTrust::NeverSet), _ntp_sync_pending(false), _slots_setup_done(false), _max_active_slots(RUNTIME_MQTT_SLOTS),
       _ntp_force_requested(false), _ntp_force_done(false), _ntp_force_result(false),
+      _manual_clock_set(false),
       _ntp_diag_count(0),
       // Default to UTC; setRules() will be called from syncTimeWithNTP when a
       // non-UTC timezone string is configured. Timezone has no default ctor,
@@ -908,6 +961,8 @@ MQTTBridge::MQTTBridge(MQTTBridgeHost *host, MQTTPrefs *obs, mesh::PacketManager
     _slots[i].allocated_buffer_size = 0;
     _slot_reconfigure_pending[i] = false;
     _slot_force_jwt_mint[i] = false;
+    _slot_refused_pending[i] = false;
+    MQTTConnectionPolicy::refusalStreakEnded(_slot_refusal_resync[i]);
     _status_publish_pending[i] = false;
     _slot_attempt_pending[i] = false;
     _slot_disconnect_owed[i] = false;
@@ -1527,7 +1582,8 @@ void MQTTBridge::initializeNetworkInTask() {
   // not race the first DNS lookup after a bridge restart.
   if (!_network->begin(_obs->wifi_ssid, _obs->wifi_password)) {
     MQTT_DEBUG_PRINTLN("%s network initialization failed", _network->mediumName());
-  } else if (_network->isConnected() && !_ntp_synced && !_ntp_sync_pending) {
+  } else if (_network->isConnected() && !MQTTConnectionPolicy::clockVerified(_clock_trust) &&
+             !_ntp_sync_pending) {
     _ntp_sync_pending = true;
   }
 
@@ -1553,6 +1609,9 @@ void MQTTBridge::mqttTaskLoop() {
   // initializing from the live value would then defer NTP until its retry.
   bool network_was_connected = false;
   unsigned long last_ntp_attempt = 0;
+  uint8_t ntp_retries = 0;
+  unsigned long last_refusal_resync = 0;
+  bool refusal_resync_ever = false;
 
   // Main task loop
   #ifdef MQTT_MEMORY_DEBUG
@@ -1637,26 +1696,78 @@ void MQTTBridge::mqttTaskLoop() {
 
     handleNetworkConnection(now);
 
-    // Schedule once per link-up edge. Failed syncs are owned by the 30-second
-    // retry below; re-arming here on every loop would make a blocked NTP path
+    // Schedule once per link-up edge. Failed syncs are owned by the retry
+    // below; re-arming here on every loop would make a blocked NTP path
     // run the multi-second sync sequence back-to-back forever.
     const bool network_connected = _network->isConnected();
     _ntp_sync_pending = NetworkPolicy::ntpPendingAfterConnectivitySample(
-        _ntp_synced, _ntp_sync_pending, network_was_connected,
-        network_connected);
+        MQTTConnectionPolicy::clockVerified(_clock_trust), _ntp_sync_pending,
+        network_was_connected, network_connected);
     network_was_connected = network_connected;
     if (_ntp_sync_pending && network_connected) {
       _ntp_sync_pending = false;
       last_ntp_attempt = now;
+      ntp_retries = 0;  // a network that just came up may reach a server the last one did not
       syncTimeWithNTP();
     }
 
-    // Retry NTP every 30s if initial sync failed (slots can't start without valid time)
+    // Retry NTP until a server has answered, after 30 s at first and thinning out to every
+    // 15 min (NetworkPolicy::ntpRetryIntervalMs). A fallback clock lets the slots run but
+    // does not end the asking: it may be wrong, and only a server can say.
     if (NetworkPolicy::ntpRetryDue(
-            _ntp_synced, network_connected, (uint32_t)now,
-            (uint32_t)last_ntp_attempt)) {
+            MQTTConnectionPolicy::clockVerified(_clock_trust), network_connected,
+            (uint32_t)now, (uint32_t)last_ntp_attempt, ntp_retries)) {
       last_ntp_attempt = now;
-      syncTimeWithNTP();
+      ntp_retries = NetworkPolicy::ntpRetriesAfterRetry(ntp_retries);
+      syncTimeWithNTP(/*force=*/false, /*primary_only=*/false,
+                      NetworkPolicy::ntpRetryAttemptsPerServer(
+                          MQTTConnectionPolicy::jwtClockAvailable(_clock_trust)));
+    }
+
+    // A refused login asks for a time sync, at most one per backoff step of a slot's
+    // streak of refusals (one per streak once a server has verified the clock).
+    bool refusal_resync = false;
+    for (int i = 0; i < RUNTIME_MQTT_SLOTS; i++) {
+      if (_slots[i].connected) {
+        MQTTConnectionPolicy::refusalStreakEnded(_slot_refusal_resync[i]);
+      }
+      if (!_slot_refused_pending[i]) continue;
+      _slot_refused_pending[i] = false;
+      const bool slot_jwt = (_slots[i].preset && _slots[i].preset->auth_type == MQTT_AUTH_JWT) ||
+                            (!_slots[i].preset && _slots[i].audience[0] != '\0');
+      if (!_slots[i].enabled || !slot_jwt) continue;  // a password does not depend on the clock
+      MQTTConnectionPolicy::refusalStreakNote(_slot_refusal_resync[i]);
+      const uint32_t since_secs = refusal_resync_ever
+          ? (uint32_t)(now - last_refusal_resync) / 1000UL : UINT32_MAX;
+      // Not stopped by an earlier slot in this pass: the one sync below is theirs too.
+      if (MQTTConnectionPolicy::refusalResyncDue(
+              _slot_refusal_resync[i], _slots[i].reconnect_backoff,
+              MQTTConnectionPolicy::clockVerified(_clock_trust), since_secs)) {
+        MQTTConnectionPolicy::refusalResyncTaken(_slot_refusal_resync[i],
+                                                 _slots[i].reconnect_backoff);
+        refusal_resync = true;
+        MQTT_DEBUG_PRINTLN("MQTT%d was refused: asking the NTP servers again", i + 1);
+      }
+    }
+    if (refusal_resync && network_connected) {
+      refusal_resync_ever = true;
+      last_refusal_resync = now;
+      last_ntp_attempt = now;
+      // Every server, once each, as the hourly refresh does. A corrected clock mends the
+      // tokens in syncTimeWithNTP(); the refusal already made the slot mint a new one.
+      syncTimeWithNTP(/*force=*/true, /*primary_only=*/false, /*attempts_per_server=*/1);
+    }
+
+    // The clock was set by hand (`time <epoch>`, `clock sync`), on the loop task. That is
+    // a clock somebody set, so the JWT slots need not wait for a server any longer, and
+    // tokens minted before the step are made again now. No server has confirmed it, so
+    // the NTP retry goes on, from its short interval again.
+    if (_manual_clock_set) {
+      _manual_clock_set = false;
+      ntp_retries = 0;
+      _clock_trust = MQTTConnectionPolicy::clockTrustAfterManualSet(_clock_trust);
+      MQTT_DEBUG_PRINTLN("Clock set by hand: %lu", (unsigned long)time(nullptr));
+      if (_slots_setup_done) refreshTokensAfterClockChange();
     }
 
     // Process a CLI-requested forced NTP sync (queued from Core 1). Running it here
@@ -1686,7 +1797,10 @@ void MQTTBridge::mqttTaskLoop() {
       }
     }
 
-    // Deferred slot setup: wait until NTP is synced so JWT tokens get valid timestamps.
+    // Deferred slot setup: wait until the first time sync has finished so JWT tokens get
+    // valid timestamps. This avoids wasted TLS handshakes that get rejected due to bad
+    // token times. If it found no clock, setupSlot() holds the JWT slots back and the
+    // password slots start.
     // Slots themselves start in maintainSlotConnections(), one per pass.
     if (_ntp_synced && !_slots_setup_done) {
       MQTT_DEBUG_PRINTLN("NTP synced, setting up MQTT slots (max %d active)...", _max_active_slots);
@@ -1906,7 +2020,36 @@ bool MQTTBridge::ensureSlotClient(int index) {
   slot.allocated_buffer_size = kMqttClientBufferSize;
   slot.client->setAutoReconnect(false);  // we handle reconnect with our own backoff
 
+  // Registered before onConnect so the very first CONNACK already has somewhere to
+  // deliver. onTopic() both registers the handler and subscribes, and
+  // PsychicMqttClient re-subscribes everything on each reconnect, so a broker
+  // outage costs nothing here.
+  if (_control_sink != NULL && index == _control_slot) {
+    for (size_t i = 0; i < _control_topic_count; i++) {
+      const char* topic = _control_topics[i];
+      slot.client->onTopic(topic, 1, [this, topic](char* /*t*/, char* payload,
+                                                   int retain, int /*qos*/, bool /*dup*/) {
+        // A retained control message is one the broker replayed on connect, not
+        // one anybody just sent; acting on it would re-run whatever was last
+        // published every time the link flaps.
+        if (retain) return;
+        if (_control_sink != NULL && payload != NULL) {
+          _control_sink->onControlMessage(topic, (const uint8_t *) payload, strlen(payload));
+        }
+      });
+    }
+    // This slot subscribes to the control topics and nothing else, so every SUBACK
+    // since it connected is theirs. Each topic gets its own, and one that refuses (0x80)
+    // is not undone by the next one granting: mqttSubAfterSuback.
+    slot.client->onSuback([this](int /*msg_id*/, const uint8_t* codes, int len) {
+      _control_sub = mqttSubAfterSuback(_control_sub, mqttSubackGranted(codes, len));
+    });
+    if (_control_will != NULL) slot.client->setWill(_control_will, 1, true, "", 0);
+  }
+
   slot.client->onConnect([this, index](bool sessionPresent) {
+    // The client has sent this connection's SUBSCRIBEs and none is answered yet.
+    if (index == _control_slot) _control_sub = MQTT_SUB_PENDING;
     noteSlotTaskStack(index);
     // A CONNECT started before this slot was disabled or reconfigured can still
     // complete afterwards. Accepting it marked a slot connected that the
@@ -1970,6 +2113,7 @@ bool MQTTBridge::ensureSlotClient(int index) {
   slot.client->onDisconnect([this, index](bool sessionPresent) {
     noteSlotTaskStack(index);
     MQTT_DEBUG_PRINTLN("MQTT%d disconnected", index + 1);
+    if (index == _control_slot) _control_sub = MQTT_SUB_PENDING;
     // Ended an attempt that never reached onConnect. A deliberate stop clears the flag
     // first; a bounced live session is still marked connected until this handler runs,
     // so its late DISCONNECTED after a timed-out softDisconnect() is not counted either.
@@ -2018,6 +2162,9 @@ bool MQTTBridge::ensureSlotClient(int index) {
             ? (uint8_t)error.connect_return_code : 0;
     if (error.error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
       _slot_force_jwt_mint[index] = true;
+      // The clock may be why. This is the MQTT library's task: only a flag, and the
+      // bridge task decides whether a time sync is due.
+      _slot_refused_pending[index] = true;
       // Broker rejected the MQTT CONNECT itself — not a transport failure.
       // return code: 1=protocol, 2=client-id rejected, 3=server unavailable,
       // 4=bad username/password, 5=not authorized. Codes 3/4/5 point at a
@@ -2163,6 +2310,17 @@ bool MQTTBridge::setupSlot(int index) {
     return false;
   }
 
+  // A login minted from a clock nobody set is refused as expired, so a JWT slot waits for
+  // one. Not stamped as an attempt: nothing was tried, maintainSlotConnections() does not
+  // come back here while the clock is missing, and should come back at once when it is not.
+  const bool wants_jwt = (slot.preset && slot.preset->auth_type == MQTT_AUTH_JWT) ||
+                         (!slot.preset && slot.audience[0] != '\0');
+  if (!MQTTConnectionPolicy::slotMayStart(wants_jwt, _clock_trust)) {
+    MQTT_DEBUG_PRINTLN("MQTT%d waits for a clock: no NTP server answered and none was set",
+                       index + 1);
+    return false;
+  }
+
   // Every failure below is a real attempt, so stamp it. The deferred-setup gate
   // treats 0 (the constructor value, and teardownSlot()) as "never attempted" and
   // would otherwise run again on the next pass. The reconnect ladder does not read
@@ -2226,6 +2384,11 @@ bool MQTTBridge::setupSlot(int index) {
   #endif
   #endif
 
+#ifdef WITH_MQTT_COMMAND
+  if (mqttSlotClientId(_device_id, _client_tag, index, slot.client_id, sizeof(slot.client_id))) {
+    slot.client->setClientId(slot.client_id);
+  }
+#endif
   // What this slot should be configured with. Decided first, in full, and
   // applied in one place below: field-by-field application interleaved with
   // decisions is what let a stale credential survive a reconfigure (F02).
@@ -2538,7 +2701,13 @@ bool MQTTBridge::recreateSlotClient(int index) {
   slot.allocated_buffer_size = 0;
   // The token buffer survives: the new client is configured from it below, and
   // its lifetime is the slot's, not the client's (see MQTTSlot::auth_token).
-  return ensureSlotClient(index);
+  if (!ensureSlotClient(index)) return false;
+#ifdef WITH_MQTT_COMMAND
+  // setupSlot() named the client this one replaces; unnamed, a recreated client (a preset
+  // change from a custom slot changes its trust) connected as the library's ESP32_<mac>.
+  if (slot.client_id[0]) slot.client->setClientId(slot.client_id);
+#endif
+  return true;
 }
 
 // Disconnect the slot's MQTT client and clear per-connection state, but leave
@@ -2728,6 +2897,8 @@ void MQTTBridge::teardownSlot(int index, TeardownReason reason) {
   slot.last_deferred_log_ms = 0;
   // The refusal that set this belonged to the credentials being cleared here.
   _slot_force_jwt_mint[index] = false;
+  _slot_refused_pending[index] = false;
+  MQTTConnectionPolicy::refusalStreakEnded(_slot_refusal_resync[index]);
 }
 
 // A stopped client needs connect(): reconnect() is a documented no-op on one, so reaching
@@ -2815,9 +2986,7 @@ void MQTTBridge::maintainSlotConnections() {
   bool time_synced = (current_time >= 1000000000); // After year 2001
 
   // JWT tokens require valid timestamps
-  unsigned long clock_sec = current_time;
-  bool can_do_jwt = MQTTConnectionPolicy::jwtClockAvailable(
-      _ntp_synced, static_cast<uint32_t>(clock_sec));
+  bool can_do_jwt = MQTTConnectionPolicy::jwtClockAvailable(_clock_trust);
 
   // Never take two healthy sessions down together for operator requests.
   int recovering = -1;
@@ -4128,7 +4297,9 @@ bool MQTTBridge::isSlotReady(int index, char* reason_buf, size_t reason_size) co
         if (reason_buf) snprintf(reason_buf, reason_size, "set mqtt%d.token <your_token>", index + 1);
         return false;
       }
-    } else if (slot.preset->topic_style == MQTT_TOPIC_MESHCORE) {
+    } else if (slot.preset->topic_style == MQTT_TOPIC_MESHCORE && index != _control_slot) {
+      // The command plane's slot needs no region (mcc3); without one it publishes nothing
+      // else, since every meshcore/ topic needs it (mqttBuildPublicationTopic).
       if (!isSlotIATAValid(index)) {
         if (reason_buf) snprintf(reason_buf, reason_size, "set mqtt.iata <airport_code>");
         return false;
@@ -4146,7 +4317,7 @@ bool MQTTBridge::isSlotReady(int index, char* reason_buf, size_t reason_size) co
     }
   } else {
     // Custom slot without a topic template uses meshcore format, needs IATA
-    if (_obs->mqtt_slot_topic[index][0] == '\0' && !isSlotIATAValid(index)) {
+    if (_obs->mqtt_slot_topic[index][0] == '\0' && !isSlotIATAValid(index) && index != _control_slot) {
       if (reason_buf) snprintf(reason_buf, reason_size, "set mqtt.iata <airport_code> or set mqtt%d.topic <template>", index + 1);
       return false;
     }
@@ -5368,112 +5539,137 @@ bool MQTTBridge::syncTimeWithNTP(bool force, bool primary_only, int attempts_per
     server_count = fillNtpServerList(_obs, servers);
   }
 
-  // No lwIP SNTP fallback: the prebuilt SDK has SNTP_CHECK_RESPONSE=0, so it skips source and origin checks.
-  struct ClockPort {
-    mesh::RTCClock* rtc;
+  // lou-gdpr merge: lou's clock-trust sync kept; NtpClockSync's step-back clamp is not wired in (L24-59).
+  (void)allow_step_back;
+  bool ntp_ok = false;
+  bool server_answered = false;
+  unsigned long epochTime = 0;
+  const uint32_t kMinValidEpoch = kNtpMinValidEpoch;
+  const char* ntp_server_used = nullptr;
 
     bool hasRtc() const { return rtc != nullptr; }
     uint32_t rtcNow() const { return rtc->getCurrentTime(); }
     unsigned long systemNow() const { return (unsigned long)time(nullptr); }
 
-    // JWT iat reads libc, and an RTC chip build never writes libc, so set it here.
-    void setSystem(unsigned long epoch) const {
+    for (int attempt = 1; attempt <= kMaxNtpRetriesPerServer && !ntp_ok; attempt++) {
+      if (attempt > 1) {
+        MQTT_DEBUG_PRINTLN("NTP retry %d/%d on %s...", attempt, kMaxNtpRetriesPerServer, server);
+        delay(1000);
+      }
+      uint32_t probed_epoch = 0;
+      const char* why = nullptr;
+      if (probeNtpServer(server, kMinValidEpoch, &probed_epoch, &why)) {
+        epochTime = probed_epoch;
+        ntp_ok = true;
+        server_answered = true;
+        ntp_server_used = server;
+      } else {
+        MQTT_DEBUG_PRINTLN("NTP: %s rejected (%s)", server, why ? why : "no reply");
+        if (why == kNtpDnsFailedReason) break;   // no send happened; try the next server
+      }
+    }
+  }
+
+  // There is deliberately no SNTP fallback here any more.
+  //
+  // It used to call configTime() and accept SNTP_SYNC_STATUS_COMPLETED plus a
+  // plausible epoch. lwIP's SNTP checks its own response only as far as
+  // SNTP_CHECK_RESPONSE allows, and in this build that is **0**: the default in
+  // lwip/src/include/lwip/apps/sntp_opts.h, not overridden in the ESP32
+  // lwipopts.h or any sdkconfig here — and lwIP is shipped precompiled in the
+  // SDK, so a -D from our build cannot change it. At 0 it verifies neither that
+  // the reply came from the server it queried nor that the originate timestamp
+  // matches the request it sent. Those are exactly the two checks that make the
+  // probe above trustworthy, so the fallback was strictly weaker than the path
+  // it backed up — and it ran precisely when the validated path had failed,
+  // which is when interference is most likely.
+  //
+  // Nothing is lost operationally: it queried the same servers over the same
+  // UDP/123 with a weaker parser. The RTC/system-clock fallback below is a
+  // separate decision and stays.
+
+  // No server answered, but the clock itself may still be usable. Requiring a
+  // validated reply above removed something the old plausible-clock test was
+  // doing by accident: an RTC-backed device on a network that blocks NTP (UDP/123) while
+  // allowing the broker (443) stayed synced and kept minting JWTs. _ntp_synced gates
+  // slot setup outright, so losing that strands those deployments with no slots at
+  // all. Keep the behaviour, but as its own decision rather than as a claim about a
+  // server that never replied. Not on the validation path — `set mqtt.ntp` asks
+  // whether that server works, and the clock cannot answer for it.
+  MQTTConnectionPolicy::ClockSource fallback_source = MQTTConnectionPolicy::ClockSource::None;
+  if (!ntp_ok) {
+    const unsigned long system_time = (unsigned long)time(nullptr);
+    // On a cold boot with a detected RTC chip these disagree: ESP32RTCClock::begin()
+    // stamps libc with its power-on placeholder (1 March 2026, past kMinValidEpoch),
+    // AutoDiscoverRTCClock::begin() never copies the chip into it, and getCurrentTime()
+    // reads the chip. Asking libc alone would reject a board that knows exactly what time
+    // it is; taking the placeholder for a clock would mint logins nine months old.
+    const unsigned long rtc_time = _rtc ? (unsigned long)_rtc->getCurrentTime() : 0;
+    fallback_source = MQTTConnectionPolicy::chooseFallbackClock(
+        primary_only, (uint32_t)system_time, (uint32_t)rtc_time, (uint32_t)kMinValidEpoch,
+        neverSetClockBaseline(), 0);
+    if (fallback_source != MQTTConnectionPolicy::ClockSource::None) {
+      const bool from_rtc = (fallback_source == MQTTConnectionPolicy::ClockSource::Rtc);
+      epochTime = from_rtc ? rtc_time : system_time;
+      ntp_ok = true;
+      MQTT_DEBUG_PRINTLN("No NTP server answered; continuing on the existing %s: %lu",
+          from_rtc ? "RTC" : "system clock", epochTime);
+    } else if (!primary_only) {
+      MQTT_DEBUG_PRINTLN("No NTP server answered and the clock was never set: %lu", system_time);
+    }
+  }
+
+  if (ntp_ok) {
+    // Take ownership of the system clock here, before anything reads it. configTime()
+    // only restarts SNTP and returns, and _rtc reaches settimeofday() on exactly one
+    // path: AutoDiscoverRTCClock writes a detected DS3231/RV3028/PCF8563/RX8130CE chip
+    // *instead of* its fallback, so on any board carrying one, libc keeps the pre-sync
+    // time. Everything downstream reads time(nullptr) — the stale-token test below, and
+    // the iat of every JWT minted from here on — so once _ntp_synced is true that call
+    // has to already return the epoch we accepted.
+    //
+    // The system clock taken as its own fallback already holds this time. It is written
+    // once, to hand the time to a clock chip, and not again: each write drops the
+    // fraction of a second, and the retries go on until a server answers.
+    const bool write_clock = MQTTConnectionPolicy::acceptedClockNeedsWriting(
+        server_answered, fallback_source, _clock_trust);
+    if (write_clock) {
       struct timeval accepted;
-      accepted.tv_sec = (time_t)epoch;
+      accepted.tv_sec = (time_t)epochTime;
       accepted.tv_usec = 0;
       settimeofday(&accepted, nullptr);
-
-      // UTC without configTime(), which would start an unvalidated SNTP poller.
-      setenv("TZ", "UTC0", 1);
-      tzset();
     }
 
-    void setRtc(uint32_t epoch) const { rtc->setCurrentTime(epoch); }
-  } clock{_rtc};
+    // Keep the process timezone at UTC without starting lwIP's SNTP. This used
+    // to be configTime(0, 0, ntp_server_used), whose timezone side effect is all
+    // that was wanted here — the rest of it starts a background SNTP poller that
+    // would go on setting the clock from replies nothing validates, for the life
+    // of the node (see the note where the SNTP fallback used to be). System time
+    // is UTC; the prefs Timezone is applied separately by the message builders.
+    setenv("TZ", "UTC0", 1);
+    tzset();
 
-  const auto result = NtpClockSync::sync(
-      servers, server_count, attempts_per_server, primary_only, allow_step_back,
-      kNtpMinValidEpoch,
-      [this](const char* server, uint32_t* epoch) {
-        const char* why = nullptr;
-        if (probeNtpServer(server, kNtpMinValidEpoch, epoch, &why)) {
-          return NtpSyncPolicy::ProbeOutcome::Accepted;
-        }
-        MQTT_DEBUG_PRINTLN("NTP: %s rejected (%s)", server, why ? why : "no reply");
-        return why == kNtpDnsFailedReason ? NtpSyncPolicy::ProbeOutcome::DnsFailed
-                                         : NtpSyncPolicy::ProbeOutcome::Rejected;
-      },
-      [](const char* server, int attempt, int max_attempts) {
-        MQTT_DEBUG_PRINTLN("NTP retry %d/%d on %s...", attempt, max_attempts, server);
-        delay(1000);
-      },
-      clock, _ntp_validated_once,
-      [](const NtpClockSync::Result& decision) {
-        if (decision.clamped) {
-          MQTT_DEBUG_PRINTLN("NTP backward step clamped: current=%lu proposed=%lu applied=%lu",
-              (unsigned long)decision.current, (unsigned long)decision.proposed, decision.applied);
-        }
-        if (decision.source == NtpClockSync::Source::Rtc ||
-            decision.source == NtpClockSync::Source::System) {
-          MQTT_DEBUG_PRINTLN("No NTP server answered; continuing on the existing %s: %lu",
-              decision.source == NtpClockSync::Source::Rtc ? "RTC" : "system clock",
-              decision.applied);
-        }
-      });
+    if (_rtc && write_clock) {
+      _rtc->setCurrentTime(epochTime);
+    }
 
-  if (result.ok) {
-    bool was_ntp_synced = _ntp_synced;
+    _rtc_backup_unset = 0;  // the clock is somebody's now
+
+    // Slots already minted from a clock only if it was usable before this sync.
+    const bool had_clock = MQTTConnectionPolicy::jwtClockAvailable(_clock_trust);
+    _clock_trust = MQTTConnectionPolicy::clockTrustAfterSync(_clock_trust, server_answered, true);
     _ntp_synced = true;
     _last_ntp_sync = millis();
     sync_in_progress = false;
 
-    MQTT_DEBUG_PRINTLN("Time synced: %lu (via %s)", result.applied,
-        result.source == NtpClockSync::Source::Server ? servers[result.server_index] : "existing clock");
+    MQTT_DEBUG_PRINTLN("Time synced: %lu (via %s)", epochTime,
+        ntp_server_used ? ntp_server_used : "existing clock, not verified by a server");
 
     // If slots are already set up and the time jumped significantly (e.g., SNTP
     // initially returned stale RTC time, then a later sync corrected it), re-issue
     // credentials for every JWT slot the correction left holding an expired token.
-    if (_slots_setup_done && was_ntp_synced) {
-      unsigned long current_time = (unsigned long)time(nullptr);
-      // Every slot, not _max_active_slots: that is a count of positions, never an
-      // index bound. Which indices hold those positions is not contiguous — a slot can
-      // fail isSlotReady() or its setup and be passed over, leaving a higher index
-      // activated — so bounding by the cap silently skipped an activated slot and left
-      // it holding a JWT issued against the pre-correction clock. The guard below
-      // already excludes disabled, non-JWT, and clientless slots.
-      for (int i = 0; i < RUNTIME_MQTT_SLOTS; i++) {
-        bool slot_jwt = (_slots[i].preset && _slots[i].preset->auth_type == MQTT_AUTH_JWT) ||
-                        (!_slots[i].preset && _slots[i].audience[0] != '\0');
-        if (_slots[i].enabled && slot_jwt && _slots[i].client) {
-          // Token created before NTP corrected the clock — refresh credentials
-          // in place and reconnect the persistent client. No teardown needed.
-          if (_slots[i].token_expires_at > 0 && current_time > _slots[i].token_expires_at) {
-            MQTT_DEBUG_PRINTLN("MQTT%d token stale after time correction, re-creating", i + 1);
-            const MQTTConnectionPolicy::StaleTokenAction action =
-                MQTTConnectionPolicy::classifyStaleToken(
-                    createSlotAuthToken(i), _slots[i].client->connected(),
-                    mqttPresetEnforcesTokenExp(_slots[i].preset));
-            if (action == MQTTConnectionPolicy::StaleTokenAction::Defer) {
-              MQTT_DEBUG_PRINTLN("MQTT%d token refresh failed after time correction, "
-                  "deferring to the reconnect ladder", i + 1);
-              continue;
-            }
-            // Staged only; the queued reconnect in maintainSlotConnection() applies it.
-            _slots[i].client->setCredentials(_jwt_username, _slots[i].auth_token);
-            if (action == MQTTConnectionPolicy::StaleTokenAction::Reconnect ||
-                action == MQTTConnectionPolicy::StaleTokenAction::Bounce) {
-              // Each reconnect opens a handshake, so maintainSlotConnection() runs them one per guard window.
-              _slots[i].clock_bounce_owed = true;
-              MQTT_DEBUG_PRINTLN("MQTT%d corrected-clock token staged, reconnect queued", i + 1);
-            } else {
-              MQTT_DEBUG_PRINTLN("MQTT%d token re-created, no bounce (broker does not enforce exp)",
-                  i + 1);
-              // As in the renewal path: this broker ignores exp, so the renewal is settled.
-              _slots[i].applied_token_expires_at = _slots[i].token_expires_at;
-            }
-          }
-        }
-      }
+    if (_slots_setup_done && had_clock) {
+      refreshTokensAfterClockChange();
     }
 
     // Set timezone from string (with DST support) — only if changed.
@@ -5496,8 +5692,61 @@ bool MQTTBridge::syncTimeWithNTP(bool force, bool primary_only, int attempts_per
   }
 
   MQTT_DEBUG_PRINTLN("NTP sync failed");
+  if (!primary_only) {
+    // No server and no clock. The pass is still over: the slots that need no clock may
+    // start, and the retry goes on because nothing was verified. Not on the
+    // validation path, which asks about one server and settles nothing else.
+    _ntp_synced = true;
+    _last_ntp_sync = millis();
+  }
   sync_in_progress = false;
   return false;
+}
+
+// The clock moved (a sync corrected it, or it was set by hand): every JWT slot left
+// holding a token that the new time makes expired gets a new one and signs in again soon
+// (one reconnect per guard window, queued), not at the reconnect ladder's next turn. Bridge task only.
+void MQTTBridge::refreshTokensAfterClockChange() {
+  unsigned long current_time = (unsigned long)time(nullptr);
+  // Every slot, not _max_active_slots: that is a count of positions, never an
+  // index bound. Which indices hold those positions is not contiguous — a slot can
+  // fail isSlotReady() or its setup and be passed over, leaving a higher index
+  // activated — so bounding by the cap silently skipped an activated slot and left
+  // it holding a JWT issued against the pre-correction clock. The guard below
+  // already excludes disabled, non-JWT, and clientless slots.
+  for (int i = 0; i < RUNTIME_MQTT_SLOTS; i++) {
+    bool slot_jwt = (_slots[i].preset && _slots[i].preset->auth_type == MQTT_AUTH_JWT) ||
+                    (!_slots[i].preset && _slots[i].audience[0] != '\0');
+    if (_slots[i].enabled && slot_jwt && _slots[i].client) {
+      // Token created before NTP corrected the clock — refresh credentials
+      // in place and reconnect the persistent client. No teardown needed.
+      if (_slots[i].token_expires_at > 0 && current_time > _slots[i].token_expires_at) {
+        MQTT_DEBUG_PRINTLN("MQTT%d token stale after time correction, re-creating", i + 1);
+        const MQTTConnectionPolicy::StaleTokenAction action =
+            MQTTConnectionPolicy::classifyStaleToken(
+                createSlotAuthToken(i), _slots[i].client->connected(),
+                mqttPresetEnforcesTokenExp(_slots[i].preset));
+        if (action == MQTTConnectionPolicy::StaleTokenAction::Defer) {
+          MQTT_DEBUG_PRINTLN("MQTT%d token refresh failed after time correction, "
+              "deferring to the reconnect ladder", i + 1);
+          continue;
+        }
+        // Staged only; the queued reconnect in maintainSlotConnection() applies it.
+        _slots[i].client->setCredentials(_jwt_username, _slots[i].auth_token);
+        if (action == MQTTConnectionPolicy::StaleTokenAction::Reconnect ||
+            action == MQTTConnectionPolicy::StaleTokenAction::Bounce) {
+          // Each reconnect opens a handshake, so maintainSlotConnection() runs them one per guard window.
+          _slots[i].clock_bounce_owed = true;
+          MQTT_DEBUG_PRINTLN("MQTT%d corrected-clock token staged, reconnect queued", i + 1);
+        } else {
+          MQTT_DEBUG_PRINTLN("MQTT%d token re-created, no bounce (broker does not enforce exp)",
+              i + 1);
+          // As in the renewal path: this broker ignores exp, so the renewal is settled.
+          _slots[i].applied_token_expires_at = _slots[i].token_expires_at;
+        }
+      }
+    }
+  }
 }
 
 bool MQTTBridge::requestForcedNtpSync(uint32_t timeout_ms) {
@@ -6053,6 +6302,28 @@ void MQTTBridge::setStatsSources(mesh::Dispatcher* dispatcher, mesh::Radio* radi
   _radio = radio;
   _board = board;
   _ms = ms;
+}
+
+const char* MQTTBridge::controlSlotUrl() const {
+  if (_control_slot < 0) return NULL;
+  const MQTTSlot& slot = _slots[_control_slot];
+  return slot.preset ? slot.preset->server_url : slot.broker_uri;
+}
+
+bool MQTTBridge::controlSlotUsesJwt() const {
+  if (_control_slot < 0) return false;
+  const MQTTSlot& slot = _slots[_control_slot];
+  return mqttSlotUsesJwt(slot.preset != nullptr,
+                         slot.preset && slot.preset->auth_type == MQTT_AUTH_JWT,
+                         slot.audience[0] != '\0');
+}
+
+void MQTTBridge::controlSlotLink(char* out, size_t out_size) const {
+  if (_control_slot < 0) { snprintf(out, out_size, "-"); return; }
+  const char* url = controlSlotUrl();
+  const char* end = url ? strstr(url, "://") : NULL;
+  snprintf(out, out_size, "%.*s, %s", end ? (int)(end - url) : 1, end ? url : "?",
+           mqttSlotAuthLabel(controlSlotUsesJwt()));
 }
 
 #endif
