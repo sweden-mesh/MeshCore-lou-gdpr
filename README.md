@@ -7,7 +7,7 @@ lets the owner withhold personal data from MQTT. It is not the official MeshCore
 - **Base:** the gdpr fork's release tag `gdpr-v1.19.0-1`. Later gdpr tags come in by the upstream sync (never
   the gdpr fork's branches, never agessaman directly).
 - **Shared code:** [lou-lib](https://github.com/sweden-mesh/lou-lib), pinned in `platformio.ini`
-  (`[lou] lib = https://github.com/sweden-mesh/lou-lib.git#lou-24rc4`). A local checkout:
+  (`[lou] lib = https://github.com/sweden-mesh/lou-lib.git#lou-24rc5`). A local checkout:
   `[lou]` / `lib = symlink://../lou-lib` in `platformio.local.ini`. `tools/lou-tests.sh` copies lou-lib's host
   suites into `test/`; `tools/lou-tool.sh <tool>` runs lou-lib's tools.
 - **Releases:** none yet. This repository never publishes to the gdpr fork's own OTA channel: the gdpr fork's
