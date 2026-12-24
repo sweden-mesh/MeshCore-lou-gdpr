@@ -5,7 +5,8 @@ personal data: who talks to whom, what people write in readable channels, where 
 someone gave their radio. These settings let the owner choose, kind by kind, what the Observer forwards.
 
 **Nothing changes until you change it.** With no `gdpr` setting the firmware forwards exactly what the
-standard Observer does. Every setting only *withholds* something; none adds data.
+standard Observer does. Every setting only *withholds* something; none adds data. The one exception is a
+settings file the node cannot read, see below.
 
 **Only MQTT is affected.** The node still hears, relays and answers on the mesh exactly as before. The
 settings decide what reaches the broker, never what the radio does.
@@ -44,8 +45,12 @@ After a main switch, each switch can be changed on its own. `gdpr` never touches
 Each single switch is set with `set gdpr.<name> on|off` and read with `get gdpr.<name>`. A `forward_*`
 switch withholds when it is **off**; `hash_names` withholds (replaces) when it is **on**; `broker_email`
 withholds when it is **off**. Every setting is saved, survives a restart and applies at once, except
-`broker_email`, which applies from the next broker login. If the saved settings cannot be read, the node
-withholds every kind until the owner sets them again.
+`broker_email`, which applies from the next broker login. Packets already waiting in the queue, and a neighbours
+message being collected, still go out as they were.
+
+If `/mqtt.json` cannot be read, the node withholds every kind and refuses new settings until the file can be read
+again or is removed. Without the file every kind is forwarded, as on a new node. Firmware without these settings
+drops them when it saves its own, so check `get gdpr` after going back to an older version and up again.
 
 ## Standard group
 
@@ -64,9 +69,9 @@ withholds every kind until the owner sets them again.
 A repeater has no channel table, so it recognises a channel only by trying known keys on the packet's MAC.
 
 ```
-set gdpr.channels #wardriving,#test,#test-se    # up to 8 names, comma separated
+set gdpr.channels #test,#test-se    # up to 8 names, comma separated, ASCII only
 get gdpr.channels
-set gdpr.channels none                          # clear the list
+set gdpr.channels none              # clear the list; so does no value at all
 ```
 
 - The `#` may be left out; each name is at most 23 characters including it; a repeated name is stored once.
