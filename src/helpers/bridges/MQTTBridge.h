@@ -436,7 +436,7 @@ private:
   // Raised to 1152 for the self-heal fields, which left 20 bytes at the maxima; the
   // status build has no stack fallback any more, so this costs no RAM.
   // 1280 keeps a maximum-width crash field on that same payload.
-  // 1792 adds the gdpr object at its widest (every switch listed, ~410 B; 1658 B
+  // 1792 adds the gdpr object at its widest (every switch listed, ~470 B; 1658 B
   // measured at the maxima with the crash field). Still inside the publish buffer.
   static const size_t STATUS_JSON_BUFFER_SIZE = 1792;
   static_assert(STATUS_JSON_BUFFER_SIZE <= PUBLISH_JSON_BUFFER_SIZE,

@@ -296,7 +296,8 @@ set mqtt3.password your-password
 
 **JWT:** setting `audience` switches the slot to the same Ed25519 JWT scheme the built-in
 presets use. The node connects as `v1_{PUBLIC_KEY}`, renews the token before it expires
-(24 h lifetime), and includes `mqtt.owner` / `mqtt.email` in the token when set.
+(24 h lifetime), and includes `mqtt.owner` / `mqtt.email` in the token when set
+(the email not with `gdpr.broker_email off`).
 
 ```bash
 set mqtt3.server wss://my-broker.example.com:443/mqtt

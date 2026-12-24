@@ -129,6 +129,8 @@ set gdpr.channels none              # clear the list; so does no value at all
 - **Public keys** stay in topics, `origin_id` and neighbor lists. Changing them would break every consumer
   and the match with the node's own adverts.
 - **Timestamps** keep their precision.
-- **The retained status** keeps the name and key on the broker after the node goes away.
+- **Retained messages** stay on the broker until the next one of their kind replaces them: the last status and,
+  on brokers that keep it, the last neighbors message. An old name is therefore still there for a while after
+  `hash_names on`, and for good if the node goes away or that topic is switched off.
 - **Other observers** hear the same packets. These settings make *this* observer stop forwarding; they do
   not make the mesh private.
