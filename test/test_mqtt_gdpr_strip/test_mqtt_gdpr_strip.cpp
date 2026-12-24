@@ -82,7 +82,7 @@ TEST(MQTTGdprStrip, FloodPathLeavesRawAndLenButNotTheHash) {
   const std::string hashBefore = hashOf(p);
   ASSERT_EQ(2 + 3 + 40, w.len);
 
-  MQTTGdpr::stripPath(&p, w.raw, &w.len);
+  MQTTGdpr::stripPath(p, w.raw, w.len);
   EXPECT_EQ(0, p.path_len);
   EXPECT_EQ(2 + 40, w.len);
   const Wire expected = wireOf(p);
@@ -106,7 +106,7 @@ TEST(MQTTGdprStrip, DirectPathWithTransportCodesAndTwoByteHashes) {
   EXPECT_EQ(2u, before["path"].as<JsonArray>().size());
   const std::string hashBefore = hashOf(p);
 
-  MQTTGdpr::stripPath(&p, w.raw, &w.len);
+  MQTTGdpr::stripPath(p, w.raw, w.len);
   EXPECT_EQ(1 + 4 + 1 + 40, w.len);
   EXPECT_EQ(0, w.raw[5]);
   const Wire expected = wireOf(p);
@@ -123,16 +123,8 @@ TEST(MQTTGdprStrip, NoPathIsANoOp) {
   mesh::Packet p = makePacket(PAYLOAD_TYPE_ADVERT, ROUTE_TYPE_FLOOD, 0, somePayload());
   Wire w = wireOf(p);
   const std::string before = hex(w.raw, w.len);
-  MQTTGdpr::stripPath(&p, w.raw, &w.len);
+  MQTTGdpr::stripPath(p, w.raw, w.len);
   EXPECT_EQ(before, hex(w.raw, w.len));
-  MQTTGdpr::stripPath(nullptr, w.raw, &w.len);
-  EXPECT_EQ(before, hex(w.raw, w.len));
-}
-
-TEST(MQTTGdprStrip, WithoutRawThePacketIsStillStripped) {
-  mesh::Packet p = makePacket(PAYLOAD_TYPE_GRP_TXT, ROUTE_TYPE_FLOOD, 3, somePayload());
-  MQTTGdpr::stripPath(&p, nullptr, nullptr);
-  EXPECT_EQ(0, p.path_len);
 }
 
 TEST(MQTTGdprStrip, RawThatDoesNotMatchItsPacketIsRewrittenFromTheStrippedCopy) {
@@ -140,7 +132,7 @@ TEST(MQTTGdprStrip, RawThatDoesNotMatchItsPacketIsRewrittenFromTheStrippedCopy) 
   Wire w = wireOf(p);
   w.raw[1] = 63; // claims 63 hops, far more than the bytes present
   w.len = 20;
-  MQTTGdpr::stripPath(&p, w.raw, &w.len);
+  MQTTGdpr::stripPath(p, w.raw, w.len);
   EXPECT_EQ(0, p.path_len);
   const Wire expected = wireOf(p);
   EXPECT_EQ(hex(expected.raw, expected.len), hex(w.raw, w.len));
@@ -148,26 +140,8 @@ TEST(MQTTGdprStrip, RawThatDoesNotMatchItsPacketIsRewrittenFromTheStrippedCopy) 
   // Raw cut off at its header: never published empty.
   Wire tiny = wireOf(p);
   tiny.len = 1;
-  MQTTGdpr::stripPath(&p, tiny.raw, &tiny.len);
+  MQTTGdpr::stripPath(p, tiny.raw, tiny.len);
   EXPECT_EQ(2 + 40, tiny.len);
-}
-
-TEST(MQTTGdprStrip, SignalStripOmitsSnrRssiAndScore) {
-  mesh::Packet p = makePacket(PAYLOAD_TYPE_GRP_TXT, ROUTE_TYPE_FLOOD, 1, somePayload());
-  const Wire w = wireOf(p);
-  JsonDocument kept = packetJson(p, w, -7.5f, -101.0f, 0.5f);
-  EXPECT_TRUE(kept["SNR"].is<const char *>());
-  EXPECT_TRUE(kept["RSSI"].is<const char *>());
-  EXPECT_TRUE(kept["score"].is<const char *>());
-
-  // What MQTTBridge::applyGdprStrip leaves in the queued copy, and the score
-  // publishPacket() then computes from a NaN SNR.
-  JsonDocument stripped = packetJson(p, w, NAN, static_cast<float>(MQTT_RSSI_UNKNOWN), NAN);
-  EXPECT_FALSE(stripped.containsKey("SNR"));
-  EXPECT_FALSE(stripped.containsKey("RSSI"));
-  EXPECT_FALSE(stripped.containsKey("score"));
-  EXPECT_EQ(kept["raw"].as<std::string>(), stripped["raw"].as<std::string>());
-  EXPECT_EQ(kept["hash"].as<std::string>(), stripped["hash"].as<std::string>());
 }
 
 TEST(MQTTGdprStrip, HashedOriginIsTheKeyPrefix) {

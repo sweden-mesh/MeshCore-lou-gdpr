@@ -44,10 +44,10 @@
 // Effective MQTT origin: empty mqtt_origin follows node_name; otherwise mqtt_origin override (quotes stripped).
 // gdpr.extra.hash_names replaces either with the key prefix, on every topic.
 static void applyEffectiveOrigin(const char* node_name, const MQTTPrefs* obs, char* dest, size_t dest_size,
-                                 const uint8_t* selfPubKey) {
+                                 const uint8_t* self_pub_key) {
   if (!node_name || !obs || !dest || dest_size == 0) return;
-  if (selfPubKey && (obs->gdprFlags & MQTTGdpr::kHashNames)) {
-    MQTTGdpr::hashedOrigin(selfPubKey, dest, dest_size);
+  if (self_pub_key && (obs->gdpr_flags & MQTTGdpr::kHashNames)) {
+    MQTTGdpr::hashedOrigin(self_pub_key, dest, dest_size);
     return;
   }
   if (obs->mqtt_origin[0] == '\0') {
@@ -111,13 +111,13 @@ void MQTTBridge::refreshOriginFromPrefs() {
 }
 
 void MQTTBridge::getEffectiveMqttOrigin(const char* node_name, const MQTTPrefs* obs, char* buf,
-                                        size_t buf_size, const uint8_t* selfPubKey) {
+                                        size_t buf_size, const uint8_t* self_pub_key) {
   if (!buf || buf_size == 0) return;
   if (!node_name || !obs) {
     buf[0] = '\0';
     return;
   }
-  applyEffectiveOrigin(node_name, obs, buf, buf_size, selfPubKey);
+  applyEffectiveOrigin(node_name, obs, buf, buf_size, self_pub_key);
 }
 
 static bool isNetworkConfigValid(const MQTTPrefs* obs) {
@@ -3231,7 +3231,9 @@ void MQTTBridge::maintainSlotConnection(int index, unsigned long now_millis, uns
         ? expires_at - current_time
         : 0;
     const bool force_mint_after_refusal = _slot_force_jwt_mint[index];
-    force_mint = force_mint || force_mint_after_refusal;
+    // gdpr.broker_email was switched off after this token was minted with the email.
+    const bool email_withheld = slot.token_has_email && (_obs->gdpr_flags & MQTTGdpr::kBrokerEmail);
+    force_mint = force_mint || force_mint_after_refusal || email_withheld;
     // Same buffer the renewal path uses, so a reconnect never keeps a token that
     // the next maintenance pass would renew (and bounce) seconds later.
     const uint32_t renewal_buffer_secs = MQTTConnectionPolicy::renewalBufferSecs(
@@ -3245,6 +3247,8 @@ void MQTTBridge::maintainSlotConnection(int index, unsigned long now_millis, uns
         mint_reason = "circuit-breaker-probe";
       } else if (force_mint_after_refusal) {
         mint_reason = "connection-refused";
+      } else if (email_withheld) {
+        mint_reason = "email-withheld";
       } else if (!time_synced) {
         mint_reason = "clock-unsynced";
       } else if (!has_token) {
@@ -3471,7 +3475,7 @@ bool MQTTBridge::createSlotAuthToken(int index) {
 
   char client_version[64];
   getClientVersion(client_version, sizeof(client_version));
-  const char* email = MQTTGdpr::brokerEmail(_obs->gdprFlags, _obs->mqtt_email);
+  const char* email = MQTTGdpr::brokerEmail(_obs->gdpr_flags, _obs->mqtt_email);
 
   unsigned long current_time = time(nullptr);
   unsigned long expires_in = slotTokenLifetime(index);  // preset/default lifetime minus per-slot stagger
@@ -3482,6 +3486,7 @@ bool MQTTBridge::createSlotAuthToken(int index) {
       0, expires_in, slot.auth_token, AUTH_TOKEN_SIZE,
       owner_key, client_version, email)) {
     slot.token_expires_at = time_synced ? (current_time + expires_in) : 0;
+    slot.token_has_email = email != nullptr;
     return true;
   }
 
@@ -3752,7 +3757,7 @@ void MQTTBridge::publishStatusToSlot(int index) {
     crash_json, &crash_included,
     selfHealCause(), selfHealCount(),
     _host->getObserverRole(),
-    _obs->gdprFlags
+    _obs->gdpr_flags
   );
 
   if (len > 0) {
@@ -4289,11 +4294,8 @@ void MQTTBridge::onPacketReceived(mesh::Packet *packet) {
     }
   }
 
-  uint8_t gdprStrip = 0;
-  if (!gdprAllows(packet, &gdprStrip)) return;
-
   // Queue packet for transmission
-  queuePacket(packet, false, gdprStrip);
+  queuePacket(packet, false);
 }
 
 void MQTTBridge::sendPacket(mesh::Packet *packet) {
@@ -4315,26 +4317,8 @@ void MQTTBridge::sendPacket(mesh::Packet *packet) {
     return;
   }
 
-  uint8_t gdprStrip = 0;
-  if (!gdprAllows(packet, &gdprStrip)) return;
-
   // Queue packet for transmission
-  queuePacket(packet, true, gdprStrip);
-}
-
-// One decision per packet, before the queue copy, so a withheld kind never
-// reaches either core's queue, the packets topic or the raw topic.
-bool MQTTBridge::gdprAllows(const mesh::Packet *packet, uint8_t *strip) {
-  *strip = 0;
-  const uint16_t flags = _obs->gdprFlags; // load once: a live CLI change must not split this packet
-  if (flags == 0) return true;
-  if ((flags & MQTTGdpr::kChannelFlags) != 0) {
-    MQTTGdpr::refreshChannelKeys(_obs->gdprChannels, &_gdprChannelKeys);
-  }
-  const MQTTGdpr::Decision decision = MQTTGdpr::decide(
-      MQTTGdpr::factsFor(*packet, flags, _identity ? _identity->pub_key : nullptr, &_gdprChannelKeys), flags);
-  *strip = decision.strip;
-  return decision.keep;
+  queuePacket(packet, true);
 }
 
 // Path and signal come out of the queued copy, never the Dispatcher's packet,
@@ -4345,7 +4329,7 @@ void MQTTBridge::applyGdprStrip(QueuedPacket &queued, uint8_t gdprStrip) {
   if (gdprStrip & MQTTGdpr::kStripPath) {
     // Always the copy's own bytes: with none, an rx publish would borrow the
     // previous packet's raw (publishPacket's _last_raw_data fallback).
-    MQTTGdpr::stripPath(&queued.packet_copy, queued.raw_data, &queued.raw_len);
+    MQTTGdpr::stripPath(queued.packet_copy, queued.raw_data, queued.raw_len);
     queued.has_raw_data = true;
   }
   if (gdprStrip & MQTTGdpr::kStripSignal) {
@@ -4797,7 +4781,7 @@ bool MQTTBridge::publishStatus() {
     crash_json, &crash_included,
     selfHealCause(), selfHealCount(),
     _host->getObserverRole(),
-    _obs->gdprFlags
+    _obs->gdpr_flags
   );
 
   if (len > 0) {
@@ -5082,7 +5066,16 @@ bool MQTTBridge::publishNeighbors() {
 // Queue management
 // ---------------------------------------------------------------------------
 
-void MQTTBridge::queuePacket(mesh::Packet* packet, bool is_tx, uint8_t gdprStrip) {
+void MQTTBridge::queuePacket(mesh::Packet* packet, bool is_tx) {
+  // Decided before the queue copy, so a withheld kind never reaches either
+  // core's queue, the packets topic or the raw topic.
+  MQTTGdpr::Decision gdpr = { true, 0 };
+  if (const uint16_t flags = _obs->gdpr_flags) {
+    gdpr = MQTTGdpr::decide(MQTTGdpr::factsFor(*packet, flags, _identity ? _identity->pub_key : nullptr,
+                                               _obs->gdpr_channels), flags);
+  }
+  if (!gdpr.keep) return;
+
   #ifdef ESP_PLATFORM
   // Use FreeRTOS queue for thread-safe operation
   if (_packet_queue_handle == nullptr) {
@@ -5119,7 +5112,7 @@ void MQTTBridge::queuePacket(mesh::Packet* packet, bool is_tx, uint8_t gdprStrip
     }
   }
 
-  applyGdprStrip(queued, gdprStrip);
+  applyGdprStrip(queued, gdpr.strip);
 
   // Try to send to queue (non-blocking)
   if (xQueueSend(_packet_queue_handle, &queued, 0) != pdTRUE) {
@@ -5186,7 +5179,7 @@ void MQTTBridge::queuePacket(mesh::Packet* packet, bool is_tx, uint8_t gdprStrip
     }
   }
 
-  applyGdprStrip(queued, gdprStrip);
+  applyGdprStrip(queued, gdpr.strip);
 
   _queue_tail = (_queue_tail + 1) % MAX_QUEUE_SIZE;
   _queue_count++;

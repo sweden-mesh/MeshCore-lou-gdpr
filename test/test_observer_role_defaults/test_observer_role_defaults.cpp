@@ -96,7 +96,7 @@ protected:
 TEST_P(ObserverRoleDefaults, NoSavedSettings) {
   Observer observer(fs, GetParam().role);
   EXPECT_EQ(GetParam().default_tx, observer.tx());
-  EXPECT_EQ(0, observer.config.prefs()->gdprFlags);
+  EXPECT_EQ(0, observer.config.prefs()->gdpr_flags);
 }
 
 TEST_P(ObserverRoleDefaults, SavedFileWithoutTxMode) {
@@ -112,7 +112,7 @@ TEST_P(ObserverRoleDefaults, CorruptFileRunsRoleDefaultAndIsPreserved) {
   Observer observer(fs, GetParam().role);
   EXPECT_TRUE(observer.config.isHeld());
   EXPECT_EQ(GetParam().default_tx, observer.tx());
-  EXPECT_EQ(MQTTGdpr::kAllMask, observer.config.prefs()->gdprFlags);
+  EXPECT_EQ(MQTTGdpr::kAllMask, observer.config.prefs()->gdpr_flags);
   EXPECT_EQ("{version:1,mqtt:{", *fs.files["/mqtt.json"]);
 }
 

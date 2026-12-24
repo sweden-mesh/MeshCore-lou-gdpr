@@ -134,15 +134,6 @@ static bool isObserverPrefsSetCommand(const char* config) {
       strncmp(config, "gdpr", 4) == 0;
 }
 
-// Length of the setting name at the start of a CLI argument: up to the first
-// space, CR, LF or the end.
-static size_t cliKeyLength(const char *config) {
-  size_t n = 0;
-  while (config[n] != '\0' && config[n] != ' ' && config[n] != '\r' && config[n] != '\n')
-    n++;
-  return n;
-}
-
 // Keep observer setters atomic from the caller's perspective. The live object
 // is restored if its JSON transaction fails, and the snapshot pointer is valid
 // only for this synchronous command dispatch.
@@ -434,25 +425,25 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
       strcpy(reply, "Error: use enable or disable");
     } else {
       const uint16_t group = extra ? MQTTGdpr::kExtraMask : MQTTGdpr::kStandardMask;
-      _mqtt_prefs.gdprFlags = MQTTGdpr::setGroup(_mqtt_prefs.gdprFlags, group, enable);
+      _mqtt_prefs.gdpr_flags = MQTTGdpr::setGroup(_mqtt_prefs.gdpr_flags, group, enable);
       if (!persistObserverPrefs(reply)) return true;
       sprintf(reply, "OK - %s %s", extra ? "gdpr.extra" : "gdpr",
-              MQTTGdpr::groupState(_mqtt_prefs.gdprFlags, group));
+              MQTTGdpr::groupState(_mqtt_prefs.gdpr_flags, group));
     }
   } else if (memcmp(config, "gdpr.channels", 13) == 0 && (config[13] == '\0' || config[13] == ' ')) {
-    // Names only; the bridge derives sha256("#name")[0:16] when the list changes.
+    // Names only; the bridge derives sha256("#name")[0:16].
     char names[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize];
     size_t count = 0;
     if (!MQTTGdpr::parseChannelList(config[13] == ' ' ? &config[14] : "", names, &count)) {
       sprintf(reply, "Error: up to %u hashtag names, comma separated, max %u chars each",
               (unsigned)MQTTGdpr::kMaxChannels, (unsigned)(MQTTGdpr::kChannelNameSize - 1));
     } else {
-      memcpy(_mqtt_prefs.gdprChannels, names, sizeof(_mqtt_prefs.gdprChannels));
+      memcpy(_mqtt_prefs.gdpr_channels, names, sizeof(_mqtt_prefs.gdpr_channels));
       if (!persistObserverPrefs(reply)) return true;
       sprintf(reply, "OK - %u gdpr channel%s", (unsigned)count, count == 1 ? "" : "s");
     }
   } else if (memcmp(config, "gdpr.", 5) == 0) {
-    const size_t nameLen = cliKeyLength(&config[5]);
+    const size_t nameLen = strcspn(&config[5], " \r\n");
     const MQTTGdpr::Switch *sw = MQTTGdpr::findSwitch(&config[5], nameLen);
     bool on = false;
     if (sw == nullptr) {
@@ -460,7 +451,7 @@ bool ObserverConfig::handleSetCmd(uint32_t sender_timestamp, const char* config,
     } else if (config[5 + nameLen] != ' ' || !MQTTGdpr::parseChoice(&config[6 + nameLen], "on", "off", &on)) {
       strcpy(reply, "Error: use on or off");
     } else {
-      _mqtt_prefs.gdprFlags = MQTTGdpr::setSwitch(_mqtt_prefs.gdprFlags, *sw, on);
+      _mqtt_prefs.gdpr_flags = MQTTGdpr::setSwitch(_mqtt_prefs.gdpr_flags, *sw, on);
       if (!persistObserverPrefs(reply)) return true;
       strcpy(reply, "OK");
     }
@@ -1080,7 +1071,7 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
     MQTTBridge::getEffectiveMqttOrigin(_callbacks->getObserverNodeName(), &_mqtt_prefs, effective_origin, sizeof(effective_origin));
     // The CLI has no node key; say that the topics carry its prefix instead.
     sprintf(reply, "> %s%s", effective_origin,
-            (_mqtt_prefs.gdprFlags & MQTTGdpr::kHashNames)
+            (_mqtt_prefs.gdpr_flags & MQTTGdpr::kHashNames)
                 ? " (published as key prefix: gdpr.extra.hash_names on)"
                 : "");
   } else if (memcmp(config, "mqtt.iata", 9) == 0) {
@@ -1131,20 +1122,20 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
     } else {
       sprintf(reply, "> %s", _mqtt_prefs.webconfig_autostart ? "on" : "off");
     }
-  } else if (memcmp(config, "gdpr", 4) == 0 && (config[4] == '.' || cliKeyLength(config) == 4)) {
-    const size_t keyLen = cliKeyLength(config);
+  } else if (memcmp(config, "gdpr", 4) == 0 && (config[4] == '.' || strcspn(config, " \r\n") == 4)) {
+    const size_t keyLen = strcspn(config, " \r\n");
     if (keyLen == 4 || (keyLen == 10 && memcmp(config, "gdpr.extra", 10) == 0)) {
       const uint16_t group = keyLen == 4 ? MQTTGdpr::kStandardMask : MQTTGdpr::kExtraMask;
-      sprintf(reply, "> %s", MQTTGdpr::groupState(_mqtt_prefs.gdprFlags, group));
+      sprintf(reply, "> %s", MQTTGdpr::groupState(_mqtt_prefs.gdpr_flags, group));
     } else if (keyLen == 13 && memcmp(config, "gdpr.channels", 13) == 0) {
-      strcpy(reply, "> ");
-      if (!MQTTGdpr::formatChannelList(_mqtt_prefs.gdprChannels, &reply[2], 160 - 2)) {
+      strcpy(reply, "> "); // a "NN|" command prefix may have taken 3 bytes of the reply
+      if (!MQTTGdpr::formatChannelList(_mqtt_prefs.gdpr_channels, &reply[2], 160 - 2 - 3)) {
         strcpy(reply, "> (list too long to show)");
       } else if (reply[2] == '\0') {
         strcpy(reply, "> none");
       }
     } else if (const MQTTGdpr::Switch *sw = MQTTGdpr::findSwitch(&config[5], keyLen - 5)) {
-      sprintf(reply, "> %s", MQTTGdpr::switchIsOn(*sw, _mqtt_prefs.gdprFlags) ? "on" : "off");
+      sprintf(reply, "> %s", MQTTGdpr::switchIsOn(*sw, _mqtt_prefs.gdpr_flags) ? "on" : "off");
     } else {
       strcpy(reply, "Error: unknown gdpr setting");
     }

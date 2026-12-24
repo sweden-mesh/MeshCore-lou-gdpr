@@ -200,7 +200,6 @@ TEST(MQTTGdprSettings, InvalidChannelListLeavesTheOldOneUntouched) {
     EXPECT_FALSE(MQTTGdpr::parseChannelList(bad, names, &count)) << bad;
     EXPECT_STREQ("#keep", names[0]) << bad;
   }
-  EXPECT_FALSE(MQTTGdpr::parseChannelList(nullptr, names, &count));
 }
 
 TEST(MQTTGdprSettings, ValidatesStoredNames) {

@@ -179,10 +179,10 @@ struct MQTTPrefs {
   // Personal-data forwarding switches (gdpr.*): one MQTTGdpr bit per switch, a
   // set bit withholds that kind from MQTT, 0 is stock behaviour. Runtime only,
   // like display_timeout_secs; default 0.
-  uint16_t gdprFlags;
+  uint16_t gdpr_flags;
   // Hashtag channels gdpr.forward_hash_channels recognises, "#name" each; an
-  // empty entry is unused. The bridge derives their keys when the list changes.
-  char gdprChannels[8][24];
+  // empty entry is unused.
+  char gdpr_channels[8][24];
 };
 
 static inline bool mqttNetworkSetupComplete(const MQTTPrefs* prefs) {

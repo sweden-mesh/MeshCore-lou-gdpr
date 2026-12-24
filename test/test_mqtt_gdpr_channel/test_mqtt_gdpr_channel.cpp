@@ -33,14 +33,7 @@ const char *kPublicMsg = "11470c";     // Public, MAC 470c
 const char *kWardrivingMsg = "811964"; // #wardriving, MAC 1964
 const char *kGdprTestMsg = "e87b72";   // #gdprtest, MAC 7b72
 
-MQTTGdpr::ChannelKeys listOf(std::vector<const char *> names) {
-  char table[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize] = {};
-  for (size_t i = 0; i < names.size(); ++i)
-    strcpy(table[i], names[i]);
-  MQTTGdpr::ChannelKeys keys = {};
-  MQTTGdpr::refreshChannelKeys(table, &keys);
-  return keys;
-}
+const char kNoChannels[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize] = {};
 
 mesh::Packet packetOf(uint8_t payloadType, const std::vector<uint8_t> &payload) {
   mesh::Packet p;
@@ -111,62 +104,41 @@ TEST(MQTTGdprChannel, MatchesOnHashAndMac) {
 }
 
 TEST(MQTTGdprChannel, ClassifiesPublicWardrivingListedAndPrivate) {
-  const MQTTGdpr::ChannelKeys none = listOf({});
-  const MQTTGdpr::ChannelKeys listed = listOf({ "#other", "#gdprtest" });
+  // gdpr.channels with unused entries between and after the names.
+  const char listed[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize] = { "#other", "", "#gdprtest" };
   const std::vector<uint8_t> pub = channelPayload(kPublicMsg);
   const std::vector<uint8_t> wd = channelPayload(kWardrivingMsg);
   const std::vector<uint8_t> tag = channelPayload(kGdprTestMsg);
 
-  EXPECT_EQ(ChannelClass::Public, MQTTGdpr::classifyChannel(pub.data(), (int)pub.size(), &none));
-  EXPECT_EQ(ChannelClass::Wardriving, MQTTGdpr::classifyChannel(wd.data(), (int)wd.size(), &none));
-  EXPECT_EQ(ChannelClass::Hashtag, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), &listed));
+  EXPECT_EQ(ChannelClass::Public, MQTTGdpr::classifyChannel(pub.data(), (int)pub.size(), kNoChannels));
+  EXPECT_EQ(ChannelClass::Wardriving, MQTTGdpr::classifyChannel(wd.data(), (int)wd.size(), kNoChannels));
+  EXPECT_EQ(ChannelClass::Hashtag, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), listed));
   // An unlisted hashtag channel cannot be told from a private one.
-  EXPECT_EQ(ChannelClass::Private, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), &none));
-  EXPECT_EQ(ChannelClass::Private, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), nullptr));
+  EXPECT_EQ(ChannelClass::Private, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), kNoChannels));
 
   // Listing #wardriving does not move it out from under its own switch.
-  const MQTTGdpr::ChannelKeys withWd = listOf({ "#wardriving" });
-  EXPECT_EQ(ChannelClass::Wardriving, MQTTGdpr::classifyChannel(wd.data(), (int)wd.size(), &withWd));
-}
-
-TEST(MQTTGdprChannel, KeysAreDerivedOnlyWhenTheListChanges) {
-  char names[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize] = {};
-  MQTTGdpr::ChannelKeys keys = {};
-  EXPECT_FALSE(MQTTGdpr::refreshChannelKeys(names, &keys));
-  EXPECT_EQ(0, keys.count);
-
-  strcpy(names[0], "#test-jkg");
-  strcpy(names[3], "#gdprtest"); // gaps are skipped
-  EXPECT_TRUE(MQTTGdpr::refreshChannelKeys(names, &keys));
-  ASSERT_EQ(2, keys.count);
-  EXPECT_EQ(0x98, keys.keys[0].hash);
-  EXPECT_EQ(0xe8, keys.keys[1].hash);
-  EXPECT_FALSE(MQTTGdpr::refreshChannelKeys(names, &keys));
-
-  memset(names[0], 0, sizeof(names[0]));
-  EXPECT_TRUE(MQTTGdpr::refreshChannelKeys(names, &keys));
-  ASSERT_EQ(1, keys.count);
-  EXPECT_EQ(0xe8, keys.keys[0].hash);
+  const char withWd[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize] = { "#wardriving" };
+  EXPECT_EQ(ChannelClass::Wardriving, MQTTGdpr::classifyChannel(wd.data(), (int)wd.size(), withWd));
 }
 
 TEST(MQTTGdprChannel, FactsOfChannelPackets) {
-  const MQTTGdpr::ChannelKeys listed = listOf({ "#gdprtest" });
+  const char listed[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize] = { "#gdprtest" };
   const mesh::Packet pub = packetOf(PAYLOAD_TYPE_GRP_TXT, channelPayload(kPublicMsg));
   const mesh::Packet tag = packetOf(PAYLOAD_TYPE_GRP_DATA, channelPayload(kGdprTestMsg));
 
-  MQTTGdpr::PacketFacts f = MQTTGdpr::factsFor(pub, MQTTGdpr::kPublic, nullptr, &listed);
+  MQTTGdpr::PacketFacts f = MQTTGdpr::factsFor(pub, MQTTGdpr::kPublic, nullptr, listed);
   EXPECT_EQ(PAYLOAD_TYPE_GRP_TXT, f.payloadType);
   EXPECT_EQ(ChannelClass::Public, f.channel);
-  f = MQTTGdpr::factsFor(tag, MQTTGdpr::kHashChannels, nullptr, &listed);
+  f = MQTTGdpr::factsFor(tag, MQTTGdpr::kHashChannels, nullptr, listed);
   EXPECT_EQ(ChannelClass::Hashtag, f.channel);
   // No channel switch set: no MAC is checked.
-  f = MQTTGdpr::factsFor(tag, MQTTGdpr::kDirect | MQTTGdpr::kPath, nullptr, &listed);
+  f = MQTTGdpr::factsFor(tag, MQTTGdpr::kDirect | MQTTGdpr::kPath, nullptr, listed);
   EXPECT_EQ(ChannelClass::None, f.channel);
 
   // End to end: Public withheld, the listed hashtag channel still forwarded.
   const uint16_t flags = MQTTGdpr::kPublic;
-  EXPECT_FALSE(MQTTGdpr::decide(MQTTGdpr::factsFor(pub, flags, nullptr, &listed), flags).keep);
-  EXPECT_TRUE(MQTTGdpr::decide(MQTTGdpr::factsFor(tag, flags, nullptr, &listed), flags).keep);
+  EXPECT_FALSE(MQTTGdpr::decide(MQTTGdpr::factsFor(pub, flags, nullptr, listed), flags).keep);
+  EXPECT_TRUE(MQTTGdpr::decide(MQTTGdpr::factsFor(tag, flags, nullptr, listed), flags).keep);
 }
 
 TEST(MQTTGdprChannel, FactsOfAdverts) {
