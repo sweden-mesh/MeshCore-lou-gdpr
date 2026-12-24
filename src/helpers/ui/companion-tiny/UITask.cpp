@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ForkText.h>
 #include <helpers/TxtDataHelpers.h>
 #include "target.h"
 #include "u8g2_icons.h"
@@ -34,7 +35,7 @@ class SplashScreen : public UIScreen {
   UITask* _task;
   unsigned long dismiss_after;
   unsigned long version_after;
-  char _version_info[12];
+  char _version_info[32];
   const char* _build_date;
 
 public:
@@ -47,6 +48,8 @@ public:
     if (len >= sizeof(_version_info)) len = sizeof(_version_info) - 1;
     memcpy(_version_info, ver, len);
     _version_info[len] = 0;
+    // lou: "lou-24" instead, on a lou build (L24-89)
+    forkBootVersion(ver, true, _version_info, sizeof(_version_info));
 
     _build_date = build_date;
 

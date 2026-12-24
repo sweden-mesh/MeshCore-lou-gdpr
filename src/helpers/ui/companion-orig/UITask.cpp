@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ForkText.h>
 #include <Arduino.h>
 #include <helpers/TxtDataHelpers.h>
 #include "target.h"
@@ -66,6 +67,8 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 
   // v1.2.3 (1 Jan 2025)
   sprintf(_version_info, "%s (%s)", version, build_date);
+  // lou: "v1.19.0 lou-24" instead, on a lou build (L24-89)
+  forkBootVersion(ver, false, _version_info, sizeof(_version_info));
 
 #ifdef PIN_BUZZER
   buzzer.begin();
