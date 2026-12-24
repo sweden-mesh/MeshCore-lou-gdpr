@@ -42,15 +42,16 @@ A main switch **sets defaults**; it is not an override:
 After a main switch, each switch can be changed on its own. `gdpr` never touches the extra group, and
 `gdpr.extra` never touches the standard group.
 
-Each single switch is set with `set gdpr.<name> on|off` and read with `get gdpr.<name>`. A `forward_*`
-switch withholds when it is **off**; `hash_names` withholds (replaces) when it is **on**; `broker_email`
-withholds when it is **off**. Every setting is saved, survives a restart and applies at once, except
-`broker_email`, which applies from the next broker login. Packets already waiting in the queue, and a neighbors
-message being collected, still go out as they were.
+Each single switch is set with `set gdpr.<name> on|off` and read with `get gdpr.<name>`. A `forward_*` switch
+withholds when it is **off**; `hash_names` withholds (replaces) when it is **on**; `broker_email` withholds
+when it is **off**. Every setting is saved, survives a restart and applies at once, except `broker_email`: off
+applies from the next broker login, on from the next new token (within a day). Packets already waiting in the
+queue, and a neighbors message being collected, still go out as they were.
 
-If `/mqtt.json` cannot be read, the node withholds every kind and refuses new settings until the file can be read
-again or is removed. Without the file every kind is forwarded, as on a new node. Firmware without these settings
-drops them when it saves its own, so check `get gdpr` after going back to an older version and up again.
+If `/mqtt.json` cannot be read, the node withholds every kind and refuses new settings until the file can be
+read again or is removed, and the node restarts. Without the file every kind is forwarded, as on a new node.
+Firmware without these settings drops them when it saves its own, so check `get gdpr` after going back to an
+older version and up again.
 
 ## Standard group
 
