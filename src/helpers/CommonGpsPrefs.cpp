@@ -111,7 +111,7 @@ bool CommonGpsPrefs::handleCommand(const char* command, SensorManager& sensors, 
       }
       snprintf(reply, 160, "> on, %s, %s, %s", activity, fix, mode);
     } else {
-      snprintf(reply, 160, "> off, %s", mode);
+      snprintf(reply, 160, "> off%s, %s", location->isGettingTime() ? " (getting the time)" : "", mode);
     }
     return true;
   }

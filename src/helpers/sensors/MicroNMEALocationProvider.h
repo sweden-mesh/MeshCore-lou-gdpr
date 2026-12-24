@@ -52,6 +52,7 @@ class MicroNMEALocationProvider : public LocationProvider {
     bool _goodFixInWindow = false;   // a fix that lets the GPS sleep (3D, or fix mode unknown)
     bool _acquiringPeriodically = false;
     unsigned long _onceDeadline = 0;
+    bool _forTime = false;           // lou: on for the clock alone (startForTime)
     static const unsigned long TIME_SYNC_INTERVAL = 1800000;
 
     uint32_t _uart_bytes = 0;
@@ -150,7 +151,7 @@ class MicroNMEALocationProvider : public LocationProvider {
     }
 
     void updateTime() {
-        if (!isValid() || (millis() - _last_nmea_ms) > 2000) time_valid = 0;   // no stale time
+        if (!nmea.isValid() || (millis() - _last_nmea_ms) > 2000) time_valid = 0;   // no stale time
 
         if ((long)(millis() - next_check) <= 0) return;
         next_check = millis() + 1000;
@@ -164,7 +165,7 @@ class MicroNMEALocationProvider : public LocationProvider {
             _time_sync_needed = false;
             _last_time_sync = millis();
         }
-        if (isValid()) time_valid++;
+        if (nmea.isValid()) time_valid++;
     }
 
     // the time sync has had its chance: done, not needed, or refused by GPS_GUARD.
@@ -193,6 +194,7 @@ public:
 
     void begin() override {
         _begin_calls++;
+        _forTime = false;
         _onceDeadline = 0;
         const bool wasActive = _driver->isActive();
         _driver->begin();
@@ -217,6 +219,7 @@ public:
 
     void stop() override {
         _stop_calls++;
+        _forTime = false;
         _onceDeadline = 0;
         _acquiringPeriodically = false;
         _driver->stop();
@@ -272,6 +275,27 @@ public:
         return true;
     }
 
+    bool startForTime() override {
+        if (_gpsOn) return false;   // on already: it sets the clock itself
+        begin();
+        if (!_driver->isActive()) {   // the board's own GPS switch is off
+            stop();
+            return false;
+        }
+        reset();
+        syncTime();
+        time_valid = 0;
+        _acquiringPeriodically = false;
+        _forTime = true;
+        return true;
+    }
+
+    void stopForTime() override {
+        if (_forTime) stop();
+    }
+
+    bool isGettingTime() const override { return _forTime; }
+
     void syncTime() override {
         nmea.clear();
         LocationProvider::syncTime();
@@ -288,13 +312,13 @@ public:
     long getAltitude() override { return _lastFix.altitude; }
 #else
     long getLatitude() override {
-        return _lastFix.valid ? _lastFix.latitude : nmea.getLatitude();
+        return _lastFix.valid || _forTime ? _lastFix.latitude : nmea.getLatitude();
     }
     long getLongitude() override {
-        return _lastFix.valid ? _lastFix.longitude : nmea.getLongitude();
+        return _lastFix.valid || _forTime ? _lastFix.longitude : nmea.getLongitude();
     }
     long getAltitude() override {
-        if (_lastFix.valid) return _lastFix.altitude;
+        if (_lastFix.valid || _forTime) return _lastFix.altitude;
         long alt = 0;
         nmea.getAltitude(alt);
         return alt;
@@ -319,7 +343,7 @@ public:
     long satellitesCount() override {
         return _lastFix.valid ? _lastFix.satellites : nmea.getNumSatellites();
     }
-    bool isValid() override { return nmea.isValid(); }
+    bool isValid() override { return !_forTime && nmea.isValid(); }
 
     long getTimestamp() override {
         if (!nmea.isValid()) return _lastFix.timestamp;
@@ -354,7 +378,10 @@ public:
     }
 
     void loop() override {
-        if (_driver->pollGpsSwitch()) _gpsOn = true;
+        if (_driver->pollGpsSwitch()) {
+            _gpsOn = true;
+            _forTime = false;
+        }
 
         if (_onceDeadline != 0) {
             if (_goodFixInWindow && (long)(_onceDeadline - (millis() + GPS_FIX_SETTLE_MS)) > 0) {
@@ -402,6 +429,13 @@ public:
 #endif
                     if (parsed && nmea.isValid() &&
                         (strcmp(messageId, "GGA") == 0 || strcmp(messageId, "RMC") == 0)) {
+                        if (_forTime) {   // the clock alone: the fix is not kept
+#ifdef GPS_GUARD
+                            _guard.acceptFix(nmea.getLatitude(), nmea.getLongitude(), nmea.getNumSatellites(),
+                                             nmea.getHDOP(), getTimestamp());
+#endif
+                            continue;
+                        }
                         if (!saveFix()) continue;  // incoherent snapshot
                         if (_firstFixInWindow == 0) {
                             _firstFixInWindow = millis();

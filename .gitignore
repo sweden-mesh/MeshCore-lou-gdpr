@@ -50,6 +50,7 @@ src/idf_component.yml
 /test/test_fork_seams/
 /test/test_fork_settings/
 /test/test_get_config/
+/test/test_gps_clock/
 /test/test_login_throttle/
 /test/test_mesh_clock/
 /test/test_mqtt_control/

@@ -62,7 +62,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install platformio
       - run: bash tools/lou-tests.sh
-      - run: pio test -e native -e native_ota_channel -e native_kiss_modem -e native_jwt_helper -e native_mqtt_gdpr -e native_v2 -e native_ar -e native_rc -e native_arrc
+      - run: pio test -e native -e native_ota_channel -e native_kiss_modem -e native_gps -e native_jwt_helper -e native_mqtt_gdpr -e native_v2 -e native_ar -e native_rc -e native_arrc
 
   # No fork function may put 2 KB or more, or an unbounded frame, on the stack (TODO 20,
   # L23-2): one Observer build with -fstack-usage, read by lou-lib's tools/check_stack_frames.py.

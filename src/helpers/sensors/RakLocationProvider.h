@@ -15,6 +15,7 @@ class RakLocationProvider : public LocationProvider {
     unsigned long _nextAcquisition = 0;
     unsigned long _acquisitionStarted = 0;
     bool _acquiringPeriodically = false;
+    bool _forTime = false;          // lou: the RAK12500 on for the clock alone (startForTime)
 
     void saveRak12500Fix() {
         LastFix fix;
@@ -57,7 +58,7 @@ public:
     }
 
     bool isValid() override {
-        return _useI2c ? _driver.hasFix() : _nmea.isValid();
+        return _useI2c ? !_forTime && _driver.hasFix() : _nmea.isValid();
     }
 
     FixStats getFixStats() const override {
@@ -106,6 +107,7 @@ public:
     }
 
     void begin() override {
+        _forTime = false;
         if (_detected && _useI2c) {
             _driver.begin();
             _acquiringPeriodically = _gpsPeriodSeconds > 0;
@@ -118,6 +120,7 @@ public:
     }
 
     void stop() override {
+        _forTime = false;
         _acquiringPeriodically = false;
         if (_useI2c) {
             _driver.stop();
@@ -161,7 +164,12 @@ public:
 
     void loop() override {
         if (_useI2c) {
-            if (_gpsOn) {
+            if (_forTime) {
+                if (_time_sync_needed && _clock != nullptr && _driver.hasFix() && _driver.getTimestamp() > 0) {
+                    _clock->setCurrentTime(_driver.getTimestamp());
+                    _time_sync_needed = false;
+                }
+            } else if (_gpsOn) {
                 if (_gpsPeriodSeconds > 0) {
                     if (!_acquiringPeriodically &&
                         (long)(millis() - _nextAcquisition) >= 0) {
@@ -241,6 +249,22 @@ public:
     bool startOnce() override {
         return _useI2c ? false : _nmea.startOnce();   // not supported on the RAK12500
     }
+
+    bool startForTime() override {
+        if (!_detected || isGpsOn()) return false;
+        if (!_useI2c) return _nmea.startForTime();
+        begin();
+        LocationProvider::syncTime();
+        _forTime = true;
+        return true;
+    }
+
+    void stopForTime() override {
+        if (!_useI2c) _nmea.stopForTime();
+        else if (_forTime) stop();
+    }
+
+    bool isGettingTime() const override { return _useI2c ? _forTime : _nmea.isGettingTime(); }
 
     void setGpsOn(bool on) override {
         if (_useI2c) LocationProvider::setGpsOn(on);

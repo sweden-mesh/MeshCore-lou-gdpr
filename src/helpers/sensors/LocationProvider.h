@@ -94,6 +94,12 @@ public:
     virtual bool isGpsOn() const { return _gpsOn; }
     virtual uint32_t getAcquisitionAge() const { return 0; }
     virtual bool startOnce() { return false; }
+    // lou: run the GPS for the clock alone (helpers/GpsClockLogic.h). It still reads as off
+    // (isGpsOn), and no fix is kept or reported: the position is not saved or sent. False when it
+    // did not start. Switching the GPS on or off ends it.
+    virtual bool startForTime() { return false; }
+    virtual void stopForTime() { }
+    virtual bool isGettingTime() const { return false; }
     virtual void setGpsOn(bool on) {
         _gpsOn = on;
         if (on) {

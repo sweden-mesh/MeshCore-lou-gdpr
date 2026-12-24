@@ -6,6 +6,7 @@
 #include <helpers/LoginThrottle.h>
 #include <helpers/UpkeepLogic.h>
 #include <helpers/MeshClockLogic.h>
+#include <helpers/GpsClockLogic.h>
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/FilterLogic.h>
 #ifdef WITH_AUTO_SCOPE
@@ -91,6 +92,7 @@ class Fork {
   UpkeepLoad _load = {};                       // the channel's busy share (retx.stretch)
   UpkeepPending _pending = {};                 // copies heard of floods held to retransmit (retx.dups)
 #endif
+  GpsClockRun _gps_clock = {};                 // the clock from the GPS at a start without the time
   uint32_t _stamp_saved = 0;                   // the advert timestamp on flash (/advstamp)
   uint32_t _stamp_last = 0;                    // ... and the last one sent since boot
 #ifdef FORK_MESH_CLOCK
@@ -365,11 +367,14 @@ public:
   // flood advert over its sender's advert.limit.
 #ifndef NO_FORK_UPKEEP
   bool allowForward(const mesh::Packet* packet);
+  // The GPS is on for the clock (helpers/GpsClockLogic.h): no sleep until it is off again.
+  bool gettingGpsTime() const { return _gps_clock.running; }
   // MyMesh::createSelfAdvert's packet, its timestamp kept above every one sent before
   // (helpers/UpkeepLogic.h, "the advert's timestamp").
   mesh::Packet* stampAdvert(mesh::Packet* pkt);
 #else
   bool allowForward(const mesh::Packet*) { return true; }
+  bool gettingGpsTime() const { return false; }
   mesh::Packet* stampAdvert(mesh::Packet* pkt) { return pkt; }
 #endif
   // Every packet heard, before Mesh reads it, and the flood retransmit delay upstream drew:

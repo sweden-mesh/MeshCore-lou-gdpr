@@ -74,6 +74,17 @@ void Fork::loopUpkeep() {
     _advert_spread_for = _mesh.next_flood_advert;
   }
 
+#if ENV_INCLUDE_GPS == 1
+  // The clock from the GPS at a start without the time (helpers/GpsClockLogic.h).
+  // The "gps" setting is there only when a GPS was found at the start.
+  LocationProvider* gps = sensors.getLocationProvider();
+  if (gps != NULL && sensors.getSettingByKey("gps") != NULL) {
+    const GpsClockStep step = gpsClockStep(&_gps_clock, now, _mesh.getRTCClock()->getCurrentTime());
+    if (step == GPS_CLOCK_START && !gps->startForTime()) gpsClockNotStarted(&_gps_clock);
+    if (step == GPS_CLOCK_STOP) gps->stopForTime();
+  }
+#endif
+
 #ifndef WITH_MQTT_BRIDGE
   // The uptime, not getMillis(): on nRF52 that starts over before 2^32 ms, and the watchdog would
   // take the 28 hours it skips for silence and restart the node (helpers/ArduinoHelpers.h).
