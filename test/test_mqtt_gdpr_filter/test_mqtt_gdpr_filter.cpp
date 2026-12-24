@@ -39,7 +39,6 @@ bool kept(const PacketFacts &f, uint16_t flags) {
   return MQTTGdpr::decide(f, flags).keep;
 }
 
-
 // One of every kind the switches tell apart.
 struct Case {
   const char *label;
