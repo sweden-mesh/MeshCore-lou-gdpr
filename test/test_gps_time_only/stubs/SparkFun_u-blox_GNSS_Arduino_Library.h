@@ -10,6 +10,7 @@ enum { SFE_UBLOX_GNSS_ID_GPS, SFE_UBLOX_GNSS_ID_GALILEO, SFE_UBLOX_GNSS_ID_GLONA
 
 inline bool g_ublox_there = false, g_ublox_fix = false;
 inline int g_ublox_month = 12;
+inline int g_ublox_year = 2026;
 
 struct SFE_UBLOX_GNSS {
   bool begin(TwoWire&) { return g_ublox_there; }
@@ -23,7 +24,7 @@ struct SFE_UBLOX_GNSS {
   long getLongitude(int) { return 146543210L; }
   long getAltitude(int) { return 210000L; }
   long getSIV(int) { return 9; }
-  int getYear(int) { return 2026; }
+  int getYear(int) { return g_ublox_year; }
   int getMonth(int) { return g_ublox_month; }
   int getDay(int) { return 24; }
   int getHour(int) { return 12; }

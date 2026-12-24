@@ -5,6 +5,7 @@
 #include <MicroNMEA.h>
 #include <RTClib.h>
 #include <string.h>
+#include <helpers/GpsClockLogic.h>
 #include "GpsGuard.h"   // epochFromFields(); the guard itself only with GPS_GUARD
 
 #ifndef GPS_PERIODIC_ACQUISITION_TIMEOUT_MS
@@ -160,7 +161,8 @@ class MicroNMEALocationProvider : public LocationProvider {
             (millis() - _last_time_sync) > TIME_SYNC_INTERVAL) {
             _time_sync_needed = true;
         }
-        if (_time_sync_needed && time_valid > 2 && _clock != nullptr && currentEpoch() != 0 && timeSyncAllowed()) {
+        if (_time_sync_needed && time_valid > 2 && _clock != nullptr && currentEpoch() != 0 && timeSyncAllowed() &&
+            (!_forTime || gpsClockUsable(getTimestamp(), rtcBuildDayEpoch(__DATE__)))) {
             _clock->setCurrentTime(getTimestamp());
             _time_sync_needed = false;
             _last_time_sync = millis();

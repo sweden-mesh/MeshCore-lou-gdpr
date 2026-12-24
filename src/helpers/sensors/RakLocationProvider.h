@@ -165,7 +165,8 @@ public:
     void loop() override {
         if (_useI2c) {
             if (_forTime) {
-                if (_time_sync_needed && _clock != nullptr && _driver.hasFix() && _driver.getTimestamp() > 0) {
+                if (_time_sync_needed && _clock != nullptr && _driver.hasFix() &&
+                    gpsClockUsable(_driver.getTimestamp(), rtcBuildDayEpoch(__DATE__))) {
                     _clock->setCurrentTime(_driver.getTimestamp());
                     _time_sync_needed = false;
                 }

@@ -140,6 +140,23 @@ TEST_F(Bench, AnImpossibleDateDoesNotSetTheClock) {
   expectNoPosition("an impossible date");
 }
 
+// 1024 weeks ahead (August 2046): it stays searching, and takes the right time when that comes.
+TEST_F(Bench, ADateFarAheadDoesNotSetTheClockAndTheRightOneThenDoes) {
+  ASSERT_TRUE(gps.startForTime());
+  for (int i = 0; i < 20; i++) tick(true, "100846");
+  EXPECT_LT(clock.getCurrentTime(), LOST + 60);
+  for (int i = 0; i < 10; i++) tick(true);
+  EXPECT_NEAR((double)(NOON + second), (double)clock.getCurrentTime(), 2);
+}
+
+// A receiver that says an old date before it has the right one: the clock never goes back to it.
+TEST_F(Bench, AnOldDateDoesNotSetTheClockAndTheRightOneThenDoes) {
+  ASSERT_TRUE(gps.startForTime());
+  for (int i = 0; i < 45; i++) { tick(true, "100521"); EXPECT_GE(clock.getCurrentTime(), LOST); }
+  for (int i = 0; i < 10; i++) tick(true);
+  EXPECT_NEAR((double)(NOON + second), (double)clock.getCurrentTime(), 2);
+}
+
 TEST_F(Bench, NotWhenTheGpsIsOnAlready) {
   gps.setGpsOn(true);
   EXPECT_FALSE(gps.startForTime());
@@ -196,6 +213,7 @@ TEST_F(Bench, ASavedPeriodDoesNotTouchTheRun) {
 
 // The hook in UpkeepHooks.cpp, line for line: rule and provider together, from a start to the end.
 static void hook(GpsClockRun* run, LocationProvider* gps, uint32_t uptime, uint32_t clock) {
+  if (run->running && !gps->isGettingTime()) gpsClockNotStarted(run);
   const GpsClockStep step = gpsClockStep(run, uptime, clock);
   if (step == GPS_CLOCK_START && !gps->startForTime()) gpsClockNotStarted(run);
   if (step == GPS_CLOCK_STOP) gps->stopForTime();
@@ -238,6 +256,22 @@ TEST_F(Bench, TheTimeFromElsewhereSwitchesTheGpsOff) {
   hook(&run, &gps, g_ms - boot, clock.getCurrentTime());
   EXPECT_EQ(LOW, g_pin[POWER]);
   EXPECT_NEAR((double)(NOON + 5000), (double)clock.getCurrentTime(), 1);
+}
+
+// `gettingGpsTime` holds a node awake for as long as `running` is true.
+TEST_F(Bench, SwitchedOnOrOffByItsOwnerTheRunIsOver) {
+  for (bool on : {false, true}) {
+    GpsClockRun run = {};
+    const uint32_t boot = g_ms;
+    gps.setGpsOn(false);
+    for (int i = 0; i < 40; i++) { tick(false); hook(&run, &gps, g_ms - boot, clock.getCurrentTime()); }
+    ASSERT_TRUE(run.running);
+    gps.setGpsOn(on);
+    tick(false);
+    hook(&run, &gps, g_ms - boot, clock.getCurrentTime());
+    EXPECT_FALSE(run.running) << on;
+    EXPECT_EQ(on ? HIGH : LOW, g_pin[POWER]) << "as its owner left it";
+  }
 }
 
 // A board where flipping the GPS switch turns the GPS on in software (GPS_SWITCH_TURNS_GPS_ON).
@@ -320,7 +354,7 @@ struct Rak : ::testing::Test {
     g_ms += 60000;
     clock.setCurrentTime(LOST);
     Serial1.in.clear();
-    g_ublox_there = true; g_ublox_fix = false; g_ublox_month = 12;
+    g_ublox_there = true; g_ublox_fix = false; g_ublox_month = 12; g_ublox_year = 2026;
   }
   void TearDown() override { g_ublox_there = false; }
   void run(int seconds) { for (int i = 0; i < seconds; i++) { g_ms += 1000; gps.loop(); } }
@@ -374,6 +408,18 @@ TEST_F(Rak, UbloxWithAnImpossibleDateLeavesTheClock) {
   run(5);
   EXPECT_GE(clock.getCurrentTime(), LOST) << "not set to 1970 either";
   EXPECT_LT(clock.getCurrentTime(), LOST + 60);
+}
+
+TEST_F(Rak, UbloxWithADateFarAheadLeavesTheClock) {
+  ASSERT_TRUE(gps.autoDetect());
+  ASSERT_TRUE(gps.startForTime());
+  g_ublox_fix = true;
+  g_ublox_year = 2046;
+  run(5);
+  EXPECT_LT(clock.getCurrentTime(), LOST + 60);
+  g_ublox_year = 2026;
+  run(1);
+  EXPECT_NEAR((double)NOON, (double)clock.getCurrentTime(), 1);
 }
 
 TEST_F(Rak, UbloxSwitchedOnOrOffMeanwhileEndsTheRun) {
