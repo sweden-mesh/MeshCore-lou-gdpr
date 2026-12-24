@@ -3040,7 +3040,7 @@ void MQTTBridge::maintainSlotConnection(int index, unsigned long now_millis, uns
         slot.applied_token_expires_at = slot.token_expires_at;
       } else {
         // The staged token may have aged into the renewal buffer or expired while it waited.
-        if (MQTTConnectionPolicy::owedDispatchNeedsMint(
+        if (tokenEmailWithheld(slot) || MQTTConnectionPolicy::owedDispatchNeedsMint(
                 time_synced, slot.auth_token && slot.auth_token[0] != '\0',
                 static_cast<uint32_t>(current_time), static_cast<uint32_t>(slot.token_expires_at),
                 static_cast<uint32_t>(renewal_buffer))) {
@@ -3231,8 +3231,7 @@ void MQTTBridge::maintainSlotConnection(int index, unsigned long now_millis, uns
         ? expires_at - current_time
         : 0;
     const bool force_mint_after_refusal = _slot_force_jwt_mint[index];
-    // gdpr.broker_email was switched off after this token was minted with the email.
-    const bool email_withheld = slot.token_has_email && (_obs->gdpr_flags & MQTTGdpr::kBrokerEmail);
+    const bool email_withheld = tokenEmailWithheld(slot);
     force_mint = force_mint || force_mint_after_refusal || email_withheld;
     // Same buffer the renewal path uses, so a reconnect never keeps a token that
     // the next maintenance pass would renew (and bounce) seconds later.
@@ -4878,7 +4877,7 @@ bool MQTTBridge::publishPacket(mesh::Packet* packet, bool is_tx,
 
   // Firmware rebroadcast "score" for this packet — only meaningful for RX packets
   // (depends on receive SNR). Recomputed here exactly as Dispatcher::checkRecv() does,
-  // via the radio's packetScore(snr, len); NaN signals "omit" (tx, or no radio).
+  // via the radio's packetScore(snr, len); NaN signals "omit" (tx, no radio, or no SNR).
   // buildPacketMessage scales it x1000 to match the integer in the serial RX log.
 
   // Build packet message using raw radio data if provided

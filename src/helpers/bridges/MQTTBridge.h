@@ -628,6 +628,10 @@ private:
   void applyPendingSlotReconfigures(); // Apply at most one queued reconfigure; connecting ones honor the guard
   void maintainSlotConnections();      // Maintain all slot connections (token renewal, reconnect)
   void maintainSlotConnection(int index, unsigned long now_millis, unsigned long current_time, bool time_synced, bool& reconnect_attempted, bool& teardown_attempted);
+  // gdpr.broker_email was switched off after the slot's token was minted with the email.
+  bool tokenEmailWithheld(const MQTTSlot& slot) const {
+    return slot.token_has_email && (_obs->gdpr_flags & MQTTGdpr::kBrokerEmail) != 0;
+  }
   bool createSlotAuthToken(int index); // Create/renew JWT token for a slot
   unsigned long slotTokenLifetime(int index) const; // effective JWT lifetime (preset/default minus slot stagger), seconds
   // payload_len is the serialized length the builder already returned. Every caller

@@ -45,7 +45,7 @@ After a main switch, each switch can be changed on its own. `gdpr` never touches
 Each single switch is set with `set gdpr.<name> on|off` and read with `get gdpr.<name>`. A `forward_*`
 switch withholds when it is **off**; `hash_names` withholds (replaces) when it is **on**; `broker_email`
 withholds when it is **off**. Every setting is saved, survives a restart and applies at once, except
-`broker_email`, which applies from the next broker login. Packets already waiting in the queue, and a neighbours
+`broker_email`, which applies from the next broker login. Packets already waiting in the queue, and a neighbors
 message being collected, still go out as they were.
 
 If `/mqtt.json` cannot be read, the node withholds every kind and refuses new settings until the file can be read
@@ -86,9 +86,9 @@ set gdpr.channels none              # clear the list; so does no value at all
 | Setting | Withholds | Notes |
 |---|---|---|
 | `gdpr.extra.forward_wardriving off` | Messages on `#wardriving`. Wardriving beacons carry a moving person's position. | built-in key; independent of `gdpr.channels` |
-| `gdpr.extra.hash_names on` | The observer's own name. The `origin` field on every topic (packets, status, neighbours) becomes the first 6 bytes of the node's public key, as 12 hex characters. `get mqtt.origin` still shows the name and adds that the key prefix is published. | Names inside adverts and channel messages are signed or encrypted and cannot be rewritten; withhold those with the advert and channel switches. |
+| `gdpr.extra.hash_names on` | The observer's own name. The `origin` field on every topic (packets, status, neighbors) becomes the first 6 bytes of the node's public key, as 12 hex characters. `get mqtt.origin` still shows the name and adds that the key prefix is published. | Names inside adverts and channel messages are signed or encrypted and cannot be rewritten; withhold those with the advert and channel switches. |
 | `gdpr.extra.forward_path off` | The relay path: which repeaters a packet passed. Removed from `raw` and from the JSON `path`; `len` is corrected. | The packet `hash` is unchanged, so the record still joins other observers' copies. |
-| `gdpr.extra.forward_signal off` | `SNR`, `RSSI` and `score` (score is derived from SNR). | |
+| `gdpr.extra.forward_signal off` | `SNR`, `RSSI` and `score` (score is derived from SNR). | A discovery response still holds the SNR its sender measured; `forward_discovery` withholds it. |
 | `gdpr.extra.forward_companion_adverts off` | Every companion advert, with or without a position. The observer's own advert is kept. | ADVERT (4) of node type chat |
 | `gdpr.extra.forward_telemetry off` | Requests and responses. Telemetry travels encrypted inside them and cannot be singled out, so all of them go. | REQ (0), RESPONSE (1); PATH (8) follows `forward_direct` |
 | `gdpr.extra.forward_trace off` | Trace packets: a route someone traced, with the link quality hop by hop. | TRACE (9). A TRACE is also withheld when `forward_path` or `forward_signal` is off, because its path holds per-hop SNR and is part of its hash. |
@@ -123,9 +123,9 @@ set gdpr.channels none              # clear the list; so does no value at all
   observers. Leave the position unset if it is your home.
 - **The observer's own name** is also in its own adverts, which are always forwarded; `hash_names` changes only
   `origin`.
-- **The neighbours topic** keeps each neighbour repeater's SNR, and the status counters (packets received, airtime)
+- **The neighbors topic** keeps each neighbor repeater's SNR, and the status counters (packets received, airtime)
   still count withheld packets.
-- **Public keys** stay in topics, `origin_id` and neighbour lists. Changing them would break every consumer
+- **Public keys** stay in topics, `origin_id` and neighbor lists. Changing them would break every consumer
   and the match with the node's own adverts.
 - **Timestamps** keep their precision.
 - **The retained status** keeps the name and key on the broker after the node goes away.
