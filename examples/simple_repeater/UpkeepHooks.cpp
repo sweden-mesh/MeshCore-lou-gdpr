@@ -107,7 +107,7 @@ mesh::Packet* Fork::stampAdvert(mesh::Packet* pkt) {
 #ifdef FORK_MESH_CLOCK
   // The owner's mesh clock (helpers/MeshClockLogic.h): a set clock tells the owner's nodes.
   uint8_t cmd_key[PUB_KEY_SIZE];
-  if (_upkeep.clock_mesh && meshClockOffers(stamp) && commandKey(cmd_key)) {
+  if (_upkeep.clock_mesh && meshClockOffers(clock, stamp) && commandKey(cmd_key)) {
     uint8_t tagged_data[MAX_ADVERT_DATA_SIZE];
     const bool ntp = meshClockNtpAdvert(clockFromServer(), stamp, clock);
     size_t n = meshClockAddTag(app_data, app_len, meshClockTagOf(cmd_key, _mesh.self_id.pub_key, stamp, ntp),
