@@ -9,7 +9,12 @@ static long random(long from, long) { return from; }
 static uint32_t g_ticks = 0;
 static uint32_t xTaskGetTickCount() { return g_ticks; }
 #include "helpers/ArduinoHelpers.h"
+#include <helpers/AutoScope.h>
+#include <helpers/StatsFormatHelper.h>
 #include <helpers/UpkeepLogic.h>
+#include <fstream>
+#include <sstream>
+#include <string>
 
 static const uint32_t DAY_TICKS = 86400UL * configTICK_RATE_HZ;
 
@@ -124,6 +129,109 @@ TEST(MonotonicMillis, ARadioThatHangsAcrossTheWrapIsResetAndThenTheNodeRestarts)
   EXPECT_LT(g_ticks, DAY_TICKS);   // the wrap did happen in this test
   EXPECT_EQ(31, reset_at);         // first look past the limit of 30 minutes
   EXPECT_EQ(61, restart_at);       // first look past twice the limit
+}
+
+// The core statistics (over the air, on the console) took their seconds from millis(): after 48.5
+// days they looked like those of a node that had just restarted.
+struct StatsBoard : public mesh::MainBoard {
+  uint16_t getBattMilliVolts() override { return 4100; }
+  const char* getManufacturerName() const override { return "test"; }
+  void reboot() override {}
+  uint8_t getStartupReason() const override { return BD_STARTUP_NORMAL; }
+};
+struct StatsQueue : public mesh::PacketManager {   // only the total is asked for
+  mesh::Packet* allocNew() override { return NULL; }
+  void free(mesh::Packet*) override {}
+  void queueOutbound(mesh::Packet*, uint8_t, uint32_t) override {}
+  mesh::Packet* getNextOutbound(uint32_t) override { return NULL; }
+  int getOutboundCount(uint32_t) const override { return 0; }
+  int getOutboundTotal() const override { return 3; }
+  int getFreeCount() const override { return 0; }
+  mesh::Packet* getOutboundByIdx(int) override { return NULL; }
+  mesh::Packet* removeOutboundByIdx(int) override { return NULL; }
+  void queueInbound(mesh::Packet*, uint32_t) override {}
+  mesh::Packet* getNextInbound(uint32_t) override { return NULL; }
+};
+
+TEST(MonotonicMillis, TheStatisticsShowTheWholeUptimeAfterTheWrap) {
+  setTicks(0);
+  MonotonicMillis uptime;
+  for (int day = 0; day < 50; day++) { setTicks(g_ticks + DAY_TICKS); uptime.update(); }
+  ASSERT_LT(g_mock_millis / 1000, 2 * 86400UL);   // millis() has started over
+  StatsBoard board;
+  StatsQueue queue;
+  char reply[160];
+  StatsFormatHelper::formatCoreStats(reply, board, uptime.getMillis() / 1000, 0, &queue);
+  EXPECT_STREQ("{\"battery_mv\":4100,\"uptime_secs\":4320000,\"errors\":0,\"queue_len\":3}", reply);
+}
+
+// `set advert.limit`: a sender that has used up its adverts for the hour is still over the limit
+// when the counter starts over.
+TEST(MonotonicMillis, TheAdvertLimitHoldsAcrossTheWrap) {
+  setTicks(0xFFFFFFFFUL - 60 * configTICK_RATE_HZ);   // a minute before the wrap
+  const uint32_t raw_before = g_mock_millis / 1000;
+  MonotonicMillis uptime;
+  UpkeepAdverts by_uptime = {}, by_millis = {};
+  const uint8_t key[UPKEEP_ADVERT_KEY_LEN] = { 1, 2, 3 };
+  EXPECT_TRUE(upkeepAdvertAllowed(&by_uptime, key, uptime.getMillis() / 1000, 1));
+  EXPECT_TRUE(upkeepAdvertAllowed(&by_millis, key, raw_before, 1));
+  setTicks(g_ticks + 120 * configTICK_RATE_HZ);       // two minutes later, a minute past it
+  uptime.update();
+  EXPECT_FALSE(upkeepAdvertAllowed(&by_uptime, key, uptime.getMillis() / 1000, 1));
+  EXPECT_TRUE(upkeepAdvertAllowed(&by_millis, key, g_mock_millis / 1000, 1));   // the old fault
+}
+
+// The companion drops a learned region after three silent hours. The raw counter made the wrap
+// look like silence, minutes after an announcement was heard.
+TEST(MonotonicMillis, ALearnedRegionIsKeptAcrossTheWrap) {
+  setTicks(0xFFFFFFFFUL - 60 * configTICK_RATE_HZ);
+  const uint32_t raw_heard = g_mock_millis / 1000;
+  MonotonicMillis uptime;
+  const uint32_t heard = uptime.getMillis() / 1000;
+  setTicks(g_ticks + 120 * configTICK_RATE_HZ);
+  uptime.update();
+  EXPECT_FALSE(AutoScope::silent(uptime.getMillis() / 1000, heard));
+  EXPECT_TRUE(AutoScope::silent(g_mock_millis / 1000, raw_heard));   // the old fault
+}
+
+// The programs themselves do not compile here, so their source is read: none of them may count
+// seconds with the raw counter again.
+TEST(MonotonicMillis, NoProgramCountsSecondsWithTheRawCounter) {
+  static const char* const files[] = {
+    "src/helpers/StatsFormatHelper.h",
+    "examples/companion_radio/MyMesh.cpp",
+    "examples/simple_repeater/MyMesh.cpp",
+    "examples/simple_repeater/MeshAliveHooks.cpp",
+    "examples/simple_repeater/MqttCommandHooks.cpp",
+    "examples/simple_repeater/UpkeepHooks.cpp",
+    "examples/simple_room_server/MyMesh.cpp",
+    "examples/simple_sensor/SensorMesh.cpp",
+  };
+  for (const char* file : files) {
+    std::ifstream in(file);
+    ASSERT_TRUE(in.good()) << file << " (run from the project's root)";
+    std::string line;
+    for (int n = 1; std::getline(in, line); n++) {
+      EXPECT_EQ(std::string::npos, line.find("ms->getMillis() / 1000")) << file << ":" << n;
+      EXPECT_EQ(std::string::npos, line.find("ms.getMillis() / 1000")) << file << ":" << n;
+    }
+  }
+}
+
+// A counter nobody updates stands still: each program with its own must do it in its loop.
+TEST(MonotonicMillis, EveryProgramUpdatesItsUptime) {
+  static const char* const files[] = {
+    "examples/companion_radio/MyMesh.cpp", "examples/simple_repeater/MyMesh.cpp",
+    "examples/simple_room_server/MyMesh.cpp", "examples/simple_sensor/SensorMesh.cpp",
+  };
+  for (const char* file : files) {
+    std::ifstream in(file);
+    std::stringstream text;
+    text << in.rdbuf();
+    const size_t loop = text.str().find("Mesh::loop() {");
+    ASSERT_NE(std::string::npos, loop) << file;
+    EXPECT_NE(std::string::npos, text.str().find("  uptime.update();", loop)) << file;
+  }
 }
 
 int main(int argc, char** argv) {

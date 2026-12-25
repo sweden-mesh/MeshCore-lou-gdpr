@@ -6,13 +6,13 @@ class StatsFormatHelper {
 public:
   static void formatCoreStats(char* reply, 
                              mesh::MainBoard& board, 
-                             mesh::MillisecondClock& ms, 
+                             uint32_t uptime_secs,   // from MonotonicMillis: millis() starts over
                              uint16_t err_flags,
                              mesh::PacketManager* mgr) {
     sprintf(reply, 
       "{\"battery_mv\":%u,\"uptime_secs\":%u,\"errors\":%u,\"queue_len\":%u}",
       board.getBattMilliVolts(),
-      ms.getMillis() / 1000,
+      uptime_secs,
       err_flags,
       mgr->getOutboundTotal()
     );

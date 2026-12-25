@@ -153,7 +153,7 @@ void Fork::loopAlive() {
   Mcc3Alive a;
   a.boot = _mqtt_control.boots();
   a.sequence = ++_alive_sequence;
-  a.uptime = _mesh._ms->getMillis() / 1000;
+  a.uptime = _mesh.uptime.getMillis() / 1000;
   a.clock = mqttCtrlClockReported(clock, clockNeverSet(clock));
   const bool clock_set = a.clock != 0;
   a.last_counter = _mqtt_control.counter();
@@ -439,7 +439,7 @@ void Fork::formatNodeStats(char* reply) {
   const long queue = -1, recv_errors = -1;   // the Observer's radio wrapper counts them
 #endif
   mqttCtrlFormatNodeStats(reply, MQTTCTRL_MAX_REPLY, board.getBattMilliVolts(),
-                          _mesh._ms->getMillis() / 1000, (int16_t)_mesh._radio->getNoiseFloor(),
+                          _mesh.uptime.getMillis() / 1000, (int16_t)_mesh._radio->getNoiseFloor(),
                           _mesh.getTotalAirTime() / 1000, _mesh.getReceiveAirTime() / 1000,
                           (long)(_mesh.getNumSentFlood() + _mesh.getNumSentDirect()),
                           (long)(_mesh.getNumRecvFlood() + _mesh.getNumRecvDirect()),

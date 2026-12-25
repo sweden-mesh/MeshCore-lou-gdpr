@@ -44,7 +44,7 @@ bool Fork::buildAnnounce(uint8_t out[MALIVE_PAYLOAD]) {
   MeshAlive a;
   a.boot = _mqtt_control.boots();
   a.sequence = ++_announce_sequence;
-  a.uptime = _mesh._ms->getMillis() / 1000;
+  a.uptime = _mesh.uptime.getMillis() / 1000;
   a.clock = mqttCtrlClockReported(now, clockNeverSet(now));
   a.last_counter = _mqtt_control.counter();
   a.flags = (FORK_AUTO_REPLY ? MCC3_ALIVE_AUTO_REPLY : 0) | (a.clock != 0 ? MCC3_ALIVE_CLOCK_SET : 0);
@@ -261,7 +261,7 @@ bool Fork::takeAnnounce(const uint8_t* announce, int8_t snr, uint8_t hops, uint8
   if (!meshAliveSignatureOk(announce, [](void* ctx, const uint8_t sig[MCC3_SIG_LEN], const uint8_t* msg, size_t len) {
         return ((const mesh::Identity*)ctx)->verify(sig, msg, (int)len);
       }, (void*)&node)) return false;
-  if (!meshAliveRecentFresh(&_seen_recent, announce, _mesh._ms->getMillis() / 1000)) return true;
+  if (!meshAliveRecentFresh(&_seen_recent, announce, _mesh.uptime.getMillis() / 1000)) return true;
   uint8_t item[MALIVE_SEEN_SIZE];
   meshAliveBuildSeen(announce, snr, hops, via, item);
   meshAliveSeenPush(&_seen, item);

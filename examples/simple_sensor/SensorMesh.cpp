@@ -1071,7 +1071,7 @@ void SensorMesh::setTxPower(int8_t power_dbm) {
 }
 
 void SensorMesh::formatStatsReply(char *reply) {
-  StatsFormatHelper::formatCoreStats(reply, board, *_ms, _err_flags, _mgr);
+  StatsFormatHelper::formatCoreStats(reply, board, uptime.getMillis() / 1000, _err_flags, _mgr);
 }
 
 void SensorMesh::formatRadioStatsReply(char *reply) {
@@ -1099,6 +1099,7 @@ bool  SensorMesh::getGPS(uint8_t channel, float& lat, float& lon, float& alt) {
 }
 
 void SensorMesh::loop() {
+  uptime.update();
   mesh::Mesh::loop();
 
   if (next_flood_advert && millisHasNowPassed(next_flood_advert)) {

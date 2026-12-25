@@ -1325,7 +1325,7 @@ void MyMesh::removeNeighbor(const uint8_t *pubkey, int key_len) {
 }
 
 void MyMesh::formatStatsReply(char *reply) {
-  StatsFormatHelper::formatCoreStats(reply, board, *_ms, _err_flags, _mgr);
+  StatsFormatHelper::formatCoreStats(reply, board, uptime.getMillis() / 1000, _err_flags, _mgr);
 }
 
 void MyMesh::formatRadioStatsReply(char *reply) {

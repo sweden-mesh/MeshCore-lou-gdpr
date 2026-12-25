@@ -231,6 +231,7 @@ public:
   bool hasPendingWork() const;
 
 private:
+  MonotonicMillis uptime;   // counts on where millis() starts over
   void writeOKFrame();
   void writeErrFrame(uint8_t err_code);
   void writeDisabledFrame();

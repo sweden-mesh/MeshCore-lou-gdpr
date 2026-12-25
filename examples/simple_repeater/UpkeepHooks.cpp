@@ -241,7 +241,7 @@ bool Fork::allowForward(const mesh::Packet* packet) {
 #endif
   if (packet->isRouteFlood() && packet->getPayloadType() == PAYLOAD_TYPE_ADVERT &&
       packet->payload_len >= UPKEEP_ADVERT_KEY_LEN) {
-    return upkeepAdvertAllowed(&_adverts, packet->payload, _mesh._ms->getMillis() / 1000,
+    return upkeepAdvertAllowed(&_adverts, packet->payload, _mesh.uptime.getMillis() / 1000,
                                _upkeep.advert_limit);
   }
   return true;
