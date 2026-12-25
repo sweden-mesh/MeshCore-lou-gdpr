@@ -181,8 +181,8 @@ TEST(MonotonicMillis, TheAdvertLimitHoldsAcrossTheWrap) {
   EXPECT_TRUE(upkeepAdvertAllowed(&by_millis, key, g_mock_millis / 1000, 1));   // the raw counter fails here
 }
 
-// The companion drops a learned region after three silent hours. The raw counter made the wrap
-// look like silence, minutes after an announcement was heard.
+// The companion drops a learned region after three silent hours. With the raw counter the
+// wrap would look like silence, minutes after an announcement was heard.
 TEST(MonotonicMillis, ALearnedRegionIsKeptAcrossTheWrap) {
   setTicks(0xFFFFFFFFUL - 60 * configTICK_RATE_HZ);
   const uint32_t raw_heard = g_mock_millis / 1000;
@@ -216,8 +216,8 @@ TEST(MonotonicMillis, TheMissAndBlockRulesOfALearnedRegionHoldAcrossTheWrap) {
   EXPECT_LT(g_mock_millis / 1000, raw_until);                // the raw counter: blocked for weeks
 }
 
-// The programs themselves do not compile here, so their source is read: none of them may count
-// seconds with the raw counter.
+// The programs themselves do not compile here, so their source is read: none of them may take
+// the raw counter as a point in time in seconds. An age, (millis() - then) / 1000, survives the wrap.
 TEST(MonotonicMillis, NoProgramCountsSecondsWithTheRawCounter) {
   static const char* const files[] = {
     "src/helpers/StatsFormatHelper.h",
@@ -257,6 +257,19 @@ TEST(MonotonicMillis, EveryProgramUpdatesItsUptime) {
     ASSERT_NE(std::string::npos, loop) << file;
     EXPECT_NE(std::string::npos, text.str().find("  uptime.update();", loop)) << file;
   }
+}
+
+// A repeater can sleep half a minute between two loops, and the packet that ends the sleep is
+// answered inside Mesh::loop(). Updated after it, the uptime in that answer is the one from before.
+TEST(MonotonicMillis, ARepeaterUpdatesItsUptimeBeforeItAnswers) {
+  std::ifstream in("examples/simple_repeater/MyMesh.cpp");
+  std::stringstream text;
+  text << in.rdbuf();
+  const size_t loop = text.str().find("MyMesh::loop() {");
+  ASSERT_NE(std::string::npos, loop);
+  const size_t answers = text.str().find("mesh::Mesh::loop();", loop);
+  ASSERT_NE(std::string::npos, answers);
+  EXPECT_LT(text.str().find("  uptime.update();", loop), answers);
 }
 
 int main(int argc, char** argv) {
