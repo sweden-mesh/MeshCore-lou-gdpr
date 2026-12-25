@@ -9,6 +9,7 @@ static long random(long from, long) { return from; }
 static uint32_t g_ticks = 0;
 static uint32_t xTaskGetTickCount() { return g_ticks; }
 #include "helpers/ArduinoHelpers.h"
+#include <helpers/UpkeepLogic.h>
 
 static const uint32_t DAY_TICKS = 86400UL * configTICK_RATE_HZ;
 
@@ -42,6 +43,48 @@ TEST(MonotonicMillis, UptimeCountsPastTheWrap) {
   MonotonicMillis uptime;
   for (int day = 0; day < 60; day++) { setTicks(g_ticks + DAY_TICKS); uptime.update(); }
   EXPECT_EQ(60ULL * 86400 * 1000, uptime.getMillis());
+}
+
+// The radio watchdog (examples/simple_repeater/UpkeepHooks.cpp) counts silence with the uptime.
+// Runs it for 100 days with a packet every `every_s` seconds; returns how often it wanted to act.
+static int watchdogActions(uint32_t every_s, bool with_uptime) {
+  setTicks(0);
+  MonotonicMillis uptime;
+  UpkeepWatch watch;
+  upkeepWatchStart(&watch, 0, 0);
+  int actions = 0;
+  for (uint32_t s = 5; s < 100UL * 86400; s += 5) {   // the counter starts over twice
+    setTicks(g_ticks + 5 * configTICK_RATE_HZ);
+    uptime.update();
+    const uint32_t now = with_uptime ? (uint32_t)uptime.getMillis() : g_mock_millis;
+    if (upkeepWatchStep(&watch, now, s / every_s, 30) != UPKEEP_WATCH_NONE) actions++;
+  }
+  return actions;
+}
+
+TEST(MonotonicMillis, TheWatchdogDoesNotTakeTheWrapForSilence) {
+  EXPECT_EQ(0, watchdogActions(7, true));
+  EXPECT_EQ(0, watchdogActions(61, true));
+  EXPECT_EQ(0, watchdogActions(607, true));
+}
+
+TEST(MonotonicMillis, MillisWouldRestartTheNodeAtTheWrap) {   // why it must be the uptime
+  EXPECT_GT(watchdogActions(61, false), 1);
+}
+
+TEST(MonotonicMillis, TheWatchdogStillSeesARadioThatHasGoneSilentAcrossTheWrap) {
+  setTicks(0xFFFFFFFFUL - 600 * configTICK_RATE_HZ);   // ten minutes before the wrap
+  MonotonicMillis uptime;
+  UpkeepWatch watch;
+  upkeepWatchStart(&watch, 0, 0);
+  int minute = 0, reset_at = 0;
+  while (reset_at == 0 && minute < 120) {
+    setTicks(g_ticks + 60 * configTICK_RATE_HZ);
+    uptime.update();
+    minute++;
+    if (upkeepWatchStep(&watch, (uint32_t)uptime.getMillis(), 0, 30) == UPKEEP_WATCH_RESET) reset_at = minute;
+  }
+  EXPECT_EQ(31, reset_at);   // the first look past 30 minutes
 }
 
 int main(int argc, char** argv) {

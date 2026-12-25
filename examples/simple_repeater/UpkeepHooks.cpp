@@ -75,19 +75,22 @@ void Fork::loopUpkeep() {
   }
 
 #ifndef WITH_MQTT_BRIDGE
+  // The uptime, not getMillis(): on nRF52 that starts over before 2^32 ms, and the watchdog would
+  // take the 28 hours it skips for silence and restart the node (helpers/ArduinoHelpers.h).
+  const uint32_t up = (uint32_t)_mesh.uptime.getMillis();
   const uint32_t heard = radio_driver.getPacketsRecv() + radio_driver.getPacketsRecvErrors();
   if (!_watch_started) {
-    upkeepWatchStart(&_watch, now, heard);
+    upkeepWatchStart(&_watch, up, heard);
     _watch_started = true;
   }
-  const uint8_t action = upkeepWatchStep(&_watch, now, heard, _upkeep.watchdog_min);
+  const uint8_t action = upkeepWatchStep(&_watch, up, heard, _upkeep.watchdog_min);
   if (action == UPKEEP_WATCH_RESET) {
     MESH_DEBUG_PRINTLN("upkeep: nothing heard for %u min, radio reset",
-                       (uint32_t)((now - _watch.heard_ms) / 60000));
+                       (uint32_t)((up - _watch.heard_ms) / 60000));
     radio_driver.resetAGC();
   } else if (action == UPKEEP_WATCH_RESTART) {
     MESH_DEBUG_PRINTLN("upkeep: nothing heard for %u min after a radio reset, restarting",
-                       (uint32_t)((now - _watch.heard_ms) / 60000));
+                       (uint32_t)((up - _watch.heard_ms) / 60000));
     board.reboot();
   }
 #endif
@@ -297,7 +300,7 @@ bool Fork::handleUpkeepCommand(char* command, char* reply) {
     } else {
       sprintf(reply, "> %u min at least, limit now %u min, nothing heard for %u min, %u radio resets",
               _upkeep.watchdog_min, (unsigned)(upkeepWatchLimit(&_watch, _upkeep.watchdog_min) / 60000),
-              (unsigned)((now - _watch.heard_ms) / 60000), _watch.resets);
+              (unsigned)(((uint32_t)_mesh.uptime.getMillis() - _watch.heard_ms) / 60000), _watch.resets);
     }
     return true;
   }
