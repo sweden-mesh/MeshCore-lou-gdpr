@@ -131,8 +131,8 @@ TEST(MonotonicMillis, ARadioThatHangsAcrossTheWrapIsResetAndThenTheNodeRestarts)
   EXPECT_EQ(61, restart_at);       // first look past twice the limit
 }
 
-// The core statistics (over the air, on the console) took their seconds from millis(): after 48.5
-// days they looked like those of a node that had just restarted.
+// The core statistics (over the air, on the console) show the time since the start, also past the
+// 48.5 days where the raw counter would make the node look newly started.
 struct StatsBoard : public mesh::MainBoard {
   uint16_t getBattMilliVolts() override { return 4100; }
   const char* getManufacturerName() const override { return "test"; }
@@ -165,7 +165,7 @@ TEST(MonotonicMillis, TheStatisticsShowTheWholeUptimeAfterTheWrap) {
   EXPECT_STREQ("{\"battery_mv\":4100,\"uptime_secs\":4320000,\"errors\":0,\"queue_len\":3}", reply);
 }
 
-// `set advert.limit`: a sender that has used up its adverts for the hour is still over the limit
+// `set advert.limit`: a sender that has used up its adverts for the 12 hours is still over the limit
 // when the counter starts over.
 TEST(MonotonicMillis, TheAdvertLimitHoldsAcrossTheWrap) {
   setTicks(0xFFFFFFFFUL - 60 * configTICK_RATE_HZ);   // a minute before the wrap
@@ -178,7 +178,7 @@ TEST(MonotonicMillis, TheAdvertLimitHoldsAcrossTheWrap) {
   setTicks(g_ticks + 120 * configTICK_RATE_HZ);       // two minutes later, a minute past it
   uptime.update();
   EXPECT_FALSE(upkeepAdvertAllowed(&by_uptime, key, uptime.getMillis() / 1000, 1));
-  EXPECT_TRUE(upkeepAdvertAllowed(&by_millis, key, g_mock_millis / 1000, 1));   // the old fault
+  EXPECT_TRUE(upkeepAdvertAllowed(&by_millis, key, g_mock_millis / 1000, 1));   // the raw counter fails here
 }
 
 // The companion drops a learned region after three silent hours. The raw counter made the wrap
@@ -191,7 +191,7 @@ TEST(MonotonicMillis, ALearnedRegionIsKeptAcrossTheWrap) {
   setTicks(g_ticks + 120 * configTICK_RATE_HZ);
   uptime.update();
   EXPECT_FALSE(AutoScope::silent(uptime.getMillis() / 1000, heard));
-  EXPECT_TRUE(AutoScope::silent(g_mock_millis / 1000, raw_heard));   // the old fault
+  EXPECT_TRUE(AutoScope::silent(g_mock_millis / 1000, raw_heard));   // the raw counter fails here
 }
 
 // The other two rules of the companion's learned region (examples/companion_radio/MyMesh.cpp):
@@ -208,16 +208,16 @@ TEST(MonotonicMillis, TheMissAndBlockRulesOfALearnedRegionHoldAcrossTheWrap) {
   uptime.update();
   const uint32_t now = uptime.getMillis() / 1000, raw = g_mock_millis / 1000;
   EXPECT_TRUE(AutoScope::missDrop(AUTOSCOPE_MISS_LIMIT, now, relay));
-  EXPECT_FALSE(AutoScope::missDrop(AUTOSCOPE_MISS_LIMIT, raw, raw_relay));   // the old fault
+  EXPECT_FALSE(AutoScope::missDrop(AUTOSCOPE_MISS_LIMIT, raw, raw_relay));   // the raw counter fails here
   EXPECT_LT(now, until);                                // still blocked, as it should be
   setTicks(g_ticks + AUTOSCOPE_BLOCK_SECS * configTICK_RATE_HZ);
   uptime.update();
   EXPECT_GE((uint32_t)(uptime.getMillis() / 1000), until);   // free again after half an hour
-  EXPECT_LT(g_mock_millis / 1000, raw_until);                // the old fault: blocked for weeks
+  EXPECT_LT(g_mock_millis / 1000, raw_until);                // the raw counter: blocked for weeks
 }
 
 // The programs themselves do not compile here, so their source is read: none of them may count
-// seconds with the raw counter again.
+// seconds with the raw counter.
 TEST(MonotonicMillis, NoProgramCountsSecondsWithTheRawCounter) {
   static const char* const files[] = {
     "src/helpers/StatsFormatHelper.h",
@@ -225,6 +225,8 @@ TEST(MonotonicMillis, NoProgramCountsSecondsWithTheRawCounter) {
     "examples/simple_repeater/MyMesh.cpp",
     "examples/simple_repeater/MeshAliveHooks.cpp",
     "examples/simple_repeater/MqttCommandHooks.cpp",
+    "examples/simple_repeater/AutoReply.cpp",
+    "examples/simple_repeater/AutoReplyHooks.cpp",
     "examples/simple_repeater/UpkeepHooks.cpp",
     "examples/simple_room_server/MyMesh.cpp",
     "examples/simple_sensor/SensorMesh.cpp",

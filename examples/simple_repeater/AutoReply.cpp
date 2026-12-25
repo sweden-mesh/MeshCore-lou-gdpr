@@ -499,7 +499,8 @@ bool AutoReply::handleCommand(const char* iata, RegionMap& regions, const char* 
 
 int AutoReply::buildReply(const mesh::Packet* req, const mesh::GroupChannel& channel,
                           const uint8_t* data, size_t len,
-                          const char* node_name, float rssi, uint32_t timestamp, uint8_t* dest,
+                          const char* node_name, float rssi, uint32_t timestamp,
+                          uint32_t uptime_secs, uint8_t* dest,
                           AutoReplyTarget* target) {
   AutoReplyLane* lane = NULL;
   for (AutoReplyLane& l : _lanes) {
@@ -569,7 +570,7 @@ int AutoReply::buildReply(const mesh::Packet* req, const mesh::GroupChannel& cha
   if (autoReplyAddHint((char *) &dest[5], AUTOREPLY_MAX_TEXT, _hint, lane == &_lanes[1],
                        _lanes[0].name, _hint_told, AUTOREPLY_HINT_SENDERS, _next_hint,
                        autoReplySenderId(request.sender, request.sender_len),
-                       (uint32_t)(millis() / 1000))) {
+                       uptime_secs)) {
     reply_len = 5 + strlen((const char *) &dest[5]);
   }
 

@@ -79,7 +79,8 @@ void Fork::onGroupDataRecv(mesh::Packet* packet, uint8_t type, const mesh::Group
   AutoReplyTarget target;
   int payload_len = _auto_reply.buildReply(packet, channel, data, len, _mesh._prefs.node_name,
                                           radio_driver.getLastRSSI(),
-                                          _mesh.getRTCClock()->getCurrentTime(), temp, &target);
+                                          _mesh.getRTCClock()->getCurrentTime(),
+                                          _mesh.uptime.getMillis() / 1000, temp, &target);
   if (payload_len == 0) return;
 
   if (target.mode != AUTOREPLY_MODE_FLOOD) {

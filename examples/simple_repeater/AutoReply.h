@@ -236,14 +236,15 @@ public:
    * so 'dest' serves either; 'target' says which, and for a private one to whom.
    *
    * \param  channel  the channel the request arrived on, which picks the budgets it spends
+   * \param  uptime_secs  seconds since the start, from a counter that does not start over
    * \param  dest  OUT - reply payload, needs AUTOREPLY_MAX_PAYLOAD bytes
    * \param  target  OUT - how to send it: AUTOREPLY_MODE_FLOOD, or PRIVATE/DIRECT with the key
    * \returns  length of the payload, or 0 to stay silent
    */
   int buildReply(const mesh::Packet* req, const mesh::GroupChannel& channel,
                  const uint8_t* data, size_t len,
-                 const char* node_name, float rssi, uint32_t timestamp, uint8_t* dest,
-                 AutoReplyTarget* target);
+                 const char* node_name, float rssi, uint32_t timestamp, uint32_t uptime_secs,
+                 uint8_t* dest, AutoReplyTarget* target);
 
   /**
    * \brief  Test the body of a private (anonymous) request for the trigger, and build
