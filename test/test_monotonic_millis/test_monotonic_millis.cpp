@@ -194,6 +194,28 @@ TEST(MonotonicMillis, ALearnedRegionIsKeptAcrossTheWrap) {
   EXPECT_TRUE(AutoScope::silent(g_mock_millis / 1000, raw_heard));   // the old fault
 }
 
+// The other two rules of the companion's learned region (examples/companion_radio/MyMesh.cpp):
+// two unrepeated sends drop it if a relay was heard in the last ten minutes, and a dropped one is
+// not taken again for half an hour. Both compare a stored second with the present one.
+TEST(MonotonicMillis, TheMissAndBlockRulesOfALearnedRegionHoldAcrossTheWrap) {
+  setTicks(0xFFFFFFFFUL - 60 * configTICK_RATE_HZ);
+  const uint32_t raw_relay = g_mock_millis / 1000, raw_until = raw_relay + AUTOSCOPE_BLOCK_SECS;
+  MonotonicMillis uptime;
+  setTicks(g_ticks + 1 * configTICK_RATE_HZ);
+  uptime.update();
+  const uint32_t relay = uptime.getMillis() / 1000, until = relay + AUTOSCOPE_BLOCK_SECS;
+  setTicks(g_ticks + 120 * configTICK_RATE_HZ);
+  uptime.update();
+  const uint32_t now = uptime.getMillis() / 1000, raw = g_mock_millis / 1000;
+  EXPECT_TRUE(AutoScope::missDrop(AUTOSCOPE_MISS_LIMIT, now, relay));
+  EXPECT_FALSE(AutoScope::missDrop(AUTOSCOPE_MISS_LIMIT, raw, raw_relay));   // the old fault
+  EXPECT_LT(now, until);                                // still blocked, as it should be
+  setTicks(g_ticks + AUTOSCOPE_BLOCK_SECS * configTICK_RATE_HZ);
+  uptime.update();
+  EXPECT_GE((uint32_t)(uptime.getMillis() / 1000), until);   // free again after half an hour
+  EXPECT_LT(g_mock_millis / 1000, raw_until);                // the old fault: blocked for weeks
+}
+
 // The programs themselves do not compile here, so their source is read: none of them may count
 // seconds with the raw counter again.
 TEST(MonotonicMillis, NoProgramCountsSecondsWithTheRawCounter) {
@@ -214,6 +236,7 @@ TEST(MonotonicMillis, NoProgramCountsSecondsWithTheRawCounter) {
     for (int n = 1; std::getline(in, line); n++) {
       EXPECT_EQ(std::string::npos, line.find("ms->getMillis() / 1000")) << file << ":" << n;
       EXPECT_EQ(std::string::npos, line.find("ms.getMillis() / 1000")) << file << ":" << n;
+      EXPECT_EQ(std::string::npos, line.find("millis() / 1000")) << file << ":" << n;   // Arduino's own
     }
   }
 }
