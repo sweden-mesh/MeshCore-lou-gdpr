@@ -38,6 +38,19 @@ TEST(MonotonicMillis, AClockSetJustBeforeTheWrapStaysRight) {
   EXPECT_EQ(1800000020UL, clock.getCurrentTime());
 }
 
+// Setting the clock throws away the time counted so far, or it would be added to the new time.
+TEST(MonotonicMillis, AClockSetAfterADayStartsFromTheNewTime) {
+  setTicks(0);
+  VolatileRTCClock clock;
+  setTicks(DAY_TICKS);
+  clock.tick();
+  clock.setCurrentTime(1800000000UL);
+  EXPECT_EQ(1800000000UL, clock.getCurrentTime());
+  setTicks(g_ticks + 5 * configTICK_RATE_HZ);
+  clock.tick();
+  EXPECT_EQ(1800000005UL, clock.getCurrentTime());
+}
+
 TEST(MonotonicMillis, UptimeCountsPastTheWrap) {
   setTicks(0);
   MonotonicMillis uptime;
@@ -85,6 +98,32 @@ TEST(MonotonicMillis, TheWatchdogStillSeesARadioThatHasGoneSilentAcrossTheWrap) 
     if (upkeepWatchStep(&watch, (uint32_t)uptime.getMillis(), 0, 30) == UPKEEP_WATCH_RESET) reset_at = minute;
   }
   EXPECT_EQ(31, reset_at);   // the first look past 30 minutes
+}
+
+// A radio that hangs just before the wrap must still end in a restart, at the usual times. The
+// watchdog restarts only after a full day of evidence, so the node first hears traffic for two days.
+TEST(MonotonicMillis, ARadioThatHangsAcrossTheWrapIsResetAndThenTheNodeRestarts) {
+  setTicks(0xFFFFFFFFUL - 2 * DAY_TICKS - 600 * configTICK_RATE_HZ);
+  MonotonicMillis uptime;
+  UpkeepWatch watch;
+  upkeepWatchStart(&watch, 0, 0);
+  uint32_t packets = 0;
+  auto minute = [&](bool heard) {
+    setTicks(g_ticks + 60 * configTICK_RATE_HZ);
+    uptime.update();
+    if (heard) packets++;
+    return upkeepWatchStep(&watch, (uint32_t)uptime.getMillis(), packets, 30);
+  };
+  for (int m = 0; m < 2 * 24 * 60; m++) ASSERT_EQ(UPKEEP_WATCH_NONE, minute(true)) << "minute " << m;
+  int reset_at = 0, restart_at = 0;
+  for (int m = 1; m <= 120; m++) {   // silence from here, the counter starts over after ten minutes
+    const uint8_t action = minute(false);
+    if (action == UPKEEP_WATCH_RESET) reset_at = m;
+    if (action == UPKEEP_WATCH_RESTART) restart_at = m;
+  }
+  EXPECT_LT(g_ticks, DAY_TICKS);   // the wrap did happen in this test
+  EXPECT_EQ(31, reset_at);         // first look past the limit of 30 minutes
+  EXPECT_EQ(61, restart_at);       // first look past twice the limit
 }
 
 int main(int argc, char** argv) {
