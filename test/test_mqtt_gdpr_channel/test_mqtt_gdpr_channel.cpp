@@ -31,6 +31,7 @@ std::vector<uint8_t> channelPayload(const char *hashAndMac) {
 }
 const char *kPublicMsg = "11470c";     // Public, MAC 470c
 const char *kWardrivingMsg = "811964"; // #wardriving, MAC 1964
+const char *kMeshMapperMsg = "1a0107"; // MeshMapper, MAC 0107
 const char *kGdprTestMsg = "e87b72";   // #gdprtest, MAC 7b72
 
 const char kNoChannels[MQTTGdpr::kMaxChannels][MQTTGdpr::kChannelNameSize] = {};
@@ -76,6 +77,10 @@ TEST(MQTTGdprChannel, HashtagKeysAreSha256OfTheName) {
   const MQTTGdpr::ChannelKey wardriving = MQTTGdpr::hashtagKey("#wardriving");
   EXPECT_EQ(0, memcmp(&wardriving, &MQTTGdpr::kWardrivingKey, sizeof(wardriving)));
 
+  // MeshMapper derives its key from a text without '#', the same way.
+  const MQTTGdpr::ChannelKey meshMapper = MQTTGdpr::hashtagKey("MeshMapper/GRP_DATA/v1");
+  EXPECT_EQ(0, memcmp(&meshMapper, &MQTTGdpr::kMeshMapperKey, sizeof(meshMapper)));
+
   // Public's hash byte is sha256 of its key, like any channel.
   uint8_t hash = 0;
   mesh::Utils::sha256(&hash, 1, MQTTGdpr::kPublicKey.key, 16);
@@ -113,6 +118,11 @@ TEST(MQTTGdprChannel, ClassifiesPublicWardrivingListedAndPrivate) {
   EXPECT_EQ(ChannelClass::Public, MQTTGdpr::classifyChannel(pub.data(), (int)pub.size(), kNoChannels));
   EXPECT_EQ(ChannelClass::Wardriving, MQTTGdpr::classifyChannel(wd.data(), (int)wd.size(), kNoChannels));
   EXPECT_EQ(ChannelClass::Hashtag, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), listed));
+  const std::vector<uint8_t> mm = channelPayload(kMeshMapperMsg);
+  EXPECT_EQ(ChannelClass::MeshMapper, MQTTGdpr::classifyChannel(mm.data(), (int)mm.size(), kNoChannels));
+  // The same first byte with another MAC is somebody else's channel.
+  const std::vector<uint8_t> notMm = channelPayload("1a0000");
+  EXPECT_EQ(ChannelClass::Private, MQTTGdpr::classifyChannel(notMm.data(), (int)notMm.size(), kNoChannels));
   // An unlisted hashtag channel cannot be told from a private one.
   EXPECT_EQ(ChannelClass::Private, MQTTGdpr::classifyChannel(tag.data(), (int)tag.size(), kNoChannels));
 
