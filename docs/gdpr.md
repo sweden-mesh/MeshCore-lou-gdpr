@@ -59,7 +59,7 @@ older version and up again.
 |---|---|---|
 | `gdpr.forward_public off` | Messages on the Public channel. Its key is published, so anyone can read them. | GRP_TXT (5), GRP_DATA (6) whose MAC verifies under the Public key |
 | `gdpr.forward_hash_channels off` | Messages on the hashtag channels named in `gdpr.channels`. A hashtag channel's key is derived from its name, so anyone who knows the name can read it. | GRP_TXT, GRP_DATA verifying under a listed `#name` |
-| `gdpr.forward_private_channels off` | Messages on every other channel: any channel whose key the node does not know. | GRP_TXT, GRP_DATA matched by no known key |
+| `gdpr.forward_private_channels off` | Messages on every other channel: any channel whose key the node does not know. | GRP_TXT, GRP_DATA matched by no known key, and MeshMapper's pings |
 | `gdpr.forward_positions off` | Adverts that carry a position, from **companions and sensors**. Repeaters, rooms and the observer's own advert are kept: maps and coverage tools need them, and a repeater's position is usually public on purpose. | ADVERT (4) with the location flag and node type chat or sensor |
 | `gdpr.forward_direct off` | Direct messages, logins, their acknowledgements and the paths returned for them: who talks to whom, and the full public key of a companion logging in. | TXT_MSG (2), ANON_REQ (7), ACK (3), PATH (8), and a MULTIPART (10) of ACKs |
 | `gdpr.forward_unknown off` | Packet types whose content is not documented, so it cannot be judged. | MULTIPART (10), reserved 12-14, RAW_CUSTOM (15) |
@@ -80,7 +80,8 @@ set gdpr.channels none              # clear the list; so does no value at all
 - **The list is empty by default**, so until you list names every non-Public channel counts as private.
   A channel you forget to list is treated the stricter way.
 - The Public key is built in. `#wardriving` is built in too, and follows only its own extra switch, even
-  if you also list it here.
+  if you also list it here. So is the key of MeshMapper's pings, which are withheld by that switch and by
+  `gdpr.forward_private_channels off`.
 
 ## Extra group
 
