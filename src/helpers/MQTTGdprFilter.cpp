@@ -10,6 +10,7 @@ namespace MQTTGdpr {
 // Provenance, as for BANNED_ALERT_CHANNELS in AlertReporter.cpp:
 //   echo 'izOH6cXN6mrJ5e26oRXNcg==' | base64 -d | xxd -p -c 16      (Public)
 //   printf '#wardriving' | openssl dgst -sha256 | cut -c1-32
+//   printf 'MeshMapper/GRP_DATA/v1' | openssl dgst -sha256 | cut -c1-32   (its app's mapping_datagram.dart)
 // and the hash byte is the first byte of sha256 over those 16 bytes.
 const ChannelKey kPublicKey = { 0x11,
                                 { 0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a, 0xc9, 0xe5, 0xed, 0xba,
@@ -17,6 +18,9 @@ const ChannelKey kPublicKey = { 0x11,
 const ChannelKey kWardrivingKey = { 0x81,
                                     { 0xe3, 0xc2, 0x64, 0x91, 0xe9, 0xcd, 0x32, 0x1e, 0x3a, 0x6b, 0xe5, 0x0d,
                                       0x57, 0xd5, 0x4a, 0xcf } };
+const ChannelKey kMeshMapperKey = { 0x1a,
+                                    { 0x30, 0x1b, 0xb0, 0xcf, 0x9a, 0x14, 0x50, 0xc2, 0xe8, 0x1c, 0x43, 0xcc,
+                                      0x66, 0xa7, 0x5f, 0x93 } };
 
 ChannelKey hashtagKey(const char *name) {
   ChannelKey out;
@@ -47,6 +51,7 @@ ChannelClass classifyChannel(const uint8_t *payload, int payloadLen,
   if (channelMatches(kPublicKey, payload, payloadLen)) return ChannelClass::Public;
   // Before the listed names, so #wardriving follows its own switch even if listed.
   if (channelMatches(kWardrivingKey, payload, payloadLen)) return ChannelClass::Wardriving;
+  if (channelMatches(kMeshMapperKey, payload, payloadLen)) return ChannelClass::MeshMapper;
   for (size_t i = 0; i < kMaxChannels; ++i) {
     if (listed[i][0] != '\0' && channelMatches(hashtagKey(listed[i]), payload, payloadLen)) {
       return ChannelClass::Hashtag;

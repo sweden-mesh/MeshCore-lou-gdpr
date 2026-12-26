@@ -60,6 +60,7 @@ std::vector<Case> everyKind() {
     { "public grp_txt", channel(ChannelClass::Public) },
     { "public grp_data", channel(ChannelClass::Public, PAYLOAD_TYPE_GRP_DATA) },
     { "wardriving grp_txt", channel(ChannelClass::Wardriving) },
+    { "meshmapper grp_data", channel(ChannelClass::MeshMapper, PAYLOAD_TYPE_GRP_DATA) },
     { "hashtag grp_txt", channel(ChannelClass::Hashtag) },
     { "private grp_txt", channel(ChannelClass::Private) },
     { "private grp_data", channel(ChannelClass::Private, PAYLOAD_TYPE_GRP_DATA) },
@@ -99,7 +100,8 @@ TEST(MQTTGdprFilter, DefaultKeepsEverythingAndStripsNothing) {
 TEST(MQTTGdprFilter, EachStandardSwitchDropsOnlyItsKinds) {
   expectDrops(MQTTGdpr::kPublic, { "public grp_txt", "public grp_data" });
   expectDrops(MQTTGdpr::kHashChannels, { "hashtag grp_txt" });
-  expectDrops(MQTTGdpr::kPrivateChannels, { "private grp_txt", "private grp_data" });
+  // MeshMapper's pings go with either switch: private channels here, wardriving below.
+  expectDrops(MQTTGdpr::kPrivateChannels, { "private grp_txt", "private grp_data", "meshmapper grp_data" });
   expectDrops(MQTTGdpr::kPositions, { "chat advert + position", "sensor advert + position" });
   expectDrops(MQTTGdpr::kDirect, { "txt_msg", "anon_req", "ack", "path", "multipart ack" });
   expectDrops(MQTTGdpr::kUnknown,
@@ -108,7 +110,7 @@ TEST(MQTTGdprFilter, EachStandardSwitchDropsOnlyItsKinds) {
 }
 
 TEST(MQTTGdprFilter, EachExtraSwitchDropsOnlyItsKinds) {
-  expectDrops(MQTTGdpr::kWardriving, { "wardriving grp_txt" });
+  expectDrops(MQTTGdpr::kWardriving, { "wardriving grp_txt", "meshmapper grp_data" });
   expectDrops(MQTTGdpr::kCompanionAdverts, { "chat advert", "chat advert + position" });
   expectDrops(MQTTGdpr::kTelemetry, { "req", "response" });
   expectDrops(MQTTGdpr::kTrace, { "trace" });
@@ -133,6 +135,7 @@ TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
   const uint16_t enabled = MQTTGdpr::kStandardMask;
   expectDrops(enabled,
               { "public grp_txt", "public grp_data", "hashtag grp_txt", "private grp_txt", "private grp_data",
+                "meshmapper grp_data",
                 "chat advert + position", "sensor advert + position", "txt_msg", "anon_req", "ack", "path",
                 "multipart", "multipart ack", "raw_custom", "reserved 12", "reserved 13", "reserved 14" });
 
@@ -150,7 +153,7 @@ TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
 
 TEST(MQTTGdprFilter, ExtraGroupIsIndependentOfTheMainSwitch) {
   const uint16_t extra = MQTTGdpr::kExtraMask;
-  expectDrops(extra, { "wardriving grp_txt", "chat advert", "chat advert + position", "req", "response",
+  expectDrops(extra, { "wardriving grp_txt", "meshmapper grp_data", "chat advert", "chat advert + position", "req", "response",
                        "trace", "control" });
   // Both groups: the union.
   for (const Case &c : everyKind()) {

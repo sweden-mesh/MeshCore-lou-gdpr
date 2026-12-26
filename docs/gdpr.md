@@ -86,7 +86,7 @@ set gdpr.channels none              # clear the list; so does no value at all
 
 | Setting | Withholds | Notes |
 |---|---|---|
-| `gdpr.extra.forward_wardriving off` | Messages on `#wardriving`. Wardriving beacons carry a moving person's position. | built-in key; independent of `gdpr.channels` |
+| `gdpr.extra.forward_wardriving off` | Messages on `#wardriving`, and the pings the MeshMapper app sends as channel data from version 1.5.0. Both can carry a moving person's position. | built-in keys; independent of `gdpr.channels`. `gdpr.forward_private_channels off` withholds MeshMapper's pings too. |
 | `gdpr.extra.hash_names on` | The observer's own name. The `origin` field on every topic (packets, status, neighbors) becomes the first 6 bytes of the node's public key, as 12 hex characters. `get mqtt.origin` still shows the name and adds that the key prefix is published. | Names inside adverts and channel messages are signed or encrypted and cannot be rewritten; withhold those with the advert and channel switches. |
 | `gdpr.extra.forward_path off` | The relay path: which repeaters a packet passed. Removed from `raw` and from the JSON `path`; `len` is corrected. | The packet `hash` is unchanged, so the record still joins other observers' copies. |
 | `gdpr.extra.forward_signal off` | `SNR`, `RSSI` and `score` (score is derived from SNR). | A discovery response still holds the SNR its sender measured; `forward_discovery` withholds it. |

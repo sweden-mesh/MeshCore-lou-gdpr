@@ -17,9 +17,9 @@
 namespace MQTTGdpr {
 
 // Which key a channel packet (GRP_TXT, GRP_DATA) verifies under. The node has no
-// channel table, so it can only recognise the keys it is given: Public and
-// #wardriving built in, plus gdpr.channels. Anything else counts as private.
-enum class ChannelClass : uint8_t { None, Public, Wardriving, Hashtag, Private };
+// channel table, so it can only recognise the keys it is given: Public,
+// #wardriving and MeshMapper's pings built in, plus gdpr.channels. Anything else counts as private.
+enum class ChannelClass : uint8_t { None, Public, Wardriving, MeshMapper, Hashtag, Private };
 
 struct PacketFacts {
   uint8_t payloadType = 0;
@@ -44,6 +44,9 @@ inline bool channelWithheld(ChannelClass channel, uint16_t flags) {
     return (flags & kPublic) != 0;
   case ChannelClass::Wardriving:
     return (flags & kWardriving) != 0;
+  case ChannelClass::MeshMapper:
+    // Wardriving on a key of its own, not a channel anyone joined: either switch withholds it.
+    return (flags & (kWardriving | kPrivateChannels)) != 0;
   case ChannelClass::Hashtag:
     return (flags & kHashChannels) != 0;
   default:
@@ -114,9 +117,10 @@ struct ChannelKey {
 // hashtag channel.
 ChannelKey hashtagKey(const char *name);
 
-// The built-in keys: Public and #wardriving.
+// The built-in keys: Public, #wardriving and MeshMapper's pings (GRP_DATA, app 1.5.0 and later).
 extern const ChannelKey kPublicKey;
 extern const ChannelKey kWardrivingKey;
+extern const ChannelKey kMeshMapperKey;
 
 // True when a GRP_TXT/GRP_DATA payload ([channel hash][MAC][ciphertext])
 // carries this key's hash and its MAC verifies, as Mesh::onRecvPacket checks it.
