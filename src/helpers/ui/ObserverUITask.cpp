@@ -2,6 +2,7 @@
 
 #include "ObserverUITask.h"
 #include <helpers/ForkText.h>
+#include <helpers/TimeCame.h>
 #include "target.h"
 #include <helpers/ui/OtaDisplayStatus.h>
 #include <Arduino.h>
@@ -360,7 +361,7 @@ void ObserverUITask::loop() {
     delay(1000);
     digitalWrite(LED_PIN, !LED_STATE_ON); // off LED
 #endif
-    if (millis() > _powering_off_at) {
+    if (timeCame(millis(), _powering_off_at, SCREEN_AHEAD_MILLIS)) {
       _board->powerOff();  // should not return
     }
   }

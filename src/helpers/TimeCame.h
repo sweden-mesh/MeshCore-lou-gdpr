@@ -12,6 +12,6 @@ inline bool timeCame(uint32_t now, uint32_t at, uint32_t ahead) {
   return (uint32_t)(at - now - 1) >= ahead;
 }
 
-// For the companions' screens: none of their timers is set further ahead than this, but for the two
+// For the screens: none of their timers is set further ahead than this, but for the two
 // delays the owner sets.
 #define SCREEN_AHEAD_MILLIS  60000
