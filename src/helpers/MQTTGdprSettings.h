@@ -1,13 +1,16 @@
 #pragma once
 
+#include "MQTTPacketFilter.h"
+
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 // Personal-data forwarding switches (`gdpr.*`). Pure helpers shared by the CLI,
 // the /mqtt.json serializer and the bridge; no Arduino or crypto dependencies.
 //
-// Each switch is one bit of MQTTPrefs::gdprFlags. A set bit WITHHOLDS that kind
+// Each switch is one bit of MQTTPrefs::gdpr_flags. A set bit WITHHOLDS that kind
 // of data from MQTT, so the all-zero default is the stock Observer and a node
 // that never touches these settings publishes exactly what it did before.
 // The main switches only set defaults: `gdpr enable` sets every standard bit
@@ -113,31 +116,24 @@ inline uint16_t setGroup(uint16_t flags, uint16_t groupMask, bool enable) {
   return enable ? static_cast<uint16_t>(flags | groupMask) : static_cast<uint16_t>(flags & ~groupMask);
 }
 
-inline size_t trimmedLength(const char *value, const char **beginOut) {
-  const char *begin = value;
-  while (*begin == ' ' || *begin == '\t')
-    begin++;
-  const char *end = begin + strlen(begin);
-  while (end > begin && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n'))
-    end--;
-  *beginOut = begin;
-  return static_cast<size_t>(end - begin);
-}
-
-inline bool tokenIs(const char *value, const char *token) {
-  if (value == nullptr) return false;
-  const char *begin = nullptr;
-  const size_t len = trimmedLength(value, &begin);
-  return len == strlen(token) && memcmp(begin, token, len) == 0;
+// `value` without the white space around it: where it begins, and its length.
+inline size_t trimmed(const char *value, size_t len, const char **beginOut) {
+  while (len > 0 && MQTTPacketFilter::isAsciiSpace(*value)) {
+    value++;
+    len--;
+  }
+  while (len > 0 && MQTTPacketFilter::isAsciiSpace(value[len - 1])) len--;
+  *beginOut = value;
+  return len;
 }
 
 // `yes` or `no` as the whole value: "enable"/"disable" for the main switches,
 // "on"/"off" for the others.
 inline bool parseChoice(const char *value, const char *yes, const char *no, bool *out) {
-  const bool isYes = tokenIs(value, yes);
-  if (!isYes && !tokenIs(value, no)) return false;
-  *out = isYes;
-  return true;
+  const char *begin = nullptr;
+  const size_t len = trimmed(value, strlen(value), &begin);
+  *out = MQTTPacketFilter::tokenEquals(begin, len, yes);
+  return *out || MQTTPacketFilter::tokenEquals(begin, len, no);
 }
 
 // A stored channel name: '#' plus 1..22 printable ASCII characters, no space,
@@ -159,75 +155,44 @@ inline bool channelNameValid(const char *name) {
 // entries are zeroed. Leaves `names` untouched on failure.
 inline bool parseChannelList(const char *input, char names[kMaxChannels][kChannelNameSize],
                              size_t *countOut) {
-  if (input == nullptr || names == nullptr) return false;
   const char *begin = nullptr;
-  const size_t len = trimmedLength(input, &begin);
-  const char *end = begin + len;
-
-  char parsed[kMaxChannels][kChannelNameSize];
-  memset(parsed, 0, sizeof(parsed));
+  const size_t len = trimmed(input, strlen(input), &begin);
+  char parsed[kMaxChannels][kChannelNameSize] = {};
   size_t count = 0;
 
-  if (len != 0 && !(len == 4 && memcmp(begin, "none", 4) == 0)) {
-    const char *cursor = begin;
-    for (;;) {
-      const char *comma = cursor;
-      while (comma < end && *comma != ',')
-        comma++;
-      const char *tb = cursor;
-      const char *te = comma;
-      while (tb < te && (*tb == ' ' || *tb == '\t'))
-        tb++;
-      while (te > tb && (te[-1] == ' ' || te[-1] == '\t'))
-        te--;
-
+  if (len != 0 && !MQTTPacketFilter::tokenEquals(begin, len, "none")) {
+    for (const char *cursor = input;; cursor++) {
+      const size_t span = strcspn(cursor, ",");
+      const int n = static_cast<int>(trimmed(cursor, span, &begin));
       char name[kChannelNameSize];
-      size_t n = static_cast<size_t>(te - tb);
-      const bool hasHash = n > 0 && *tb == '#';
-      if (n == 0 || n + (hasHash ? 0 : 1) >= kChannelNameSize) return false;
-      size_t pos = 0;
-      if (!hasHash) name[pos++] = '#';
-      memcpy(name + pos, tb, n);
-      name[pos + n] = '\0';
-      if (!channelNameValid(name)) return false;
-
-      bool duplicate = false;
-      for (size_t i = 0; i < count; ++i) {
-        if (strcmp(parsed[i], name) == 0) duplicate = true;
-      }
-      if (!duplicate) {
-        if (count >= kMaxChannels) return false;
-        memcpy(parsed[count++], name, strlen(name) + 1);
-      }
-
-      if (comma >= end) break;
-      cursor = comma + 1;
+      const int written = snprintf(name, sizeof(name), "%s%.*s", *begin == '#' ? "" : "#", n, begin);
+      if (written >= static_cast<int>(sizeof(name)) || !channelNameValid(name)) return false;
+      size_t i = 0;
+      while (i < count && strcmp(parsed[i], name) != 0) i++;
+      if (i == kMaxChannels) return false;
+      if (i == count) strcpy(parsed[count++], name);
+      cursor += span;
+      if (*cursor == '\0') break;
     }
   }
 
   memcpy(names, parsed, sizeof(parsed));
-  if (countOut != nullptr) *countOut = count;
+  *countOut = count;
   return true;
 }
 
 // "#a,#b" for `get gdpr.channels`; empty string for an empty list. Returns
 // false (and an empty string) if outSize cannot hold the whole list.
 inline bool formatChannelList(const char names[kMaxChannels][kChannelNameSize], char *out, size_t outSize) {
-  if (out == nullptr || outSize == 0) return false;
   out[0] = '\0';
   size_t used = 0;
   for (size_t i = 0; i < kMaxChannels; ++i) {
     if (names[i][0] == '\0') continue;
-    const size_t n = strlen(names[i]);
-    const size_t need = n + (used > 0 ? 1 : 0);
-    if (used + need >= outSize) {
+    used += snprintf(out + used, outSize - used, "%s%s", used > 0 ? "," : "", names[i]);
+    if (used >= outSize) {
       out[0] = '\0';
       return false;
     }
-    if (used > 0) out[used++] = ',';
-    memcpy(out + used, names[i], n);
-    used += n;
-    out[used] = '\0';
   }
   return true;
 }

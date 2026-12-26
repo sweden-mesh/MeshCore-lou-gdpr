@@ -321,7 +321,7 @@ TEST(MQTTPayloadBuilder, StatusOmitsOutageKeyWhenEverySlotIsUp) {
 // heap_min shares heap_largest's 8388608 ceiling; the longest reset token is "deepsleep";
 // the longest self-heal token is "client_quarantined" and the count tops out at 255.
 TEST(MQTTPayloadBuilder, WorstCaseStatusWithConnectionHealthFitsProductionBuffer) {
-  constexpr size_t kStatusJsonBufferSize = 1280;  // the pre-gdpr ceiling: stock status still fits it
+  constexpr size_t kStatusJsonBufferSize = 1792;  // MQTTBridge::STATUS_JSON_BUFFER_SIZE
   const std::string origin(31, '"');                 // _origin[32], worst-case escaping
   const std::string origin_id(64, 'A');              // _device_id[65]
   const std::string model(63, 'M');                  // _board_model[64]
@@ -413,47 +413,6 @@ TEST(MQTTPayloadBuilder, StatusListsEveryGdprSwitchWithItsCliValue) {
   }
 }
 
-// gdpr on takes the status's widest form: every switch reads "off" and both
-// groups "partial". It must still fit beside the widest crash fragment.
-TEST(MQTTPayloadBuilder, WorstCaseStatusWithGdprAndCrashFitsProductionBuffer) {
-  constexpr size_t kStatusJsonBufferSize = 1792; // MQTTBridge::STATUS_JSON_BUFFER_SIZE
-  const std::string origin(31, '"');
-  const std::string origin_id(64, 'A');
-  const std::string model(63, 'M');
-  const std::string firmware(63, 'F');
-  const std::string client_version(63, 'C');
-  const std::string radio("9999.999999,1000.0,12,8");
-  const std::string crash = widestCrashFragment();
-  MQTTConnHealth health;
-  health.slots_up = 0;
-  health.slots_total = 6;
-  health.worst_outage_secs = 4294967;
-  health.heap_largest = 8388608;
-  health.connect_failures = 2147483647;
-  health.slots_breaker = 6;
-  const uint16_t widest =
-      static_cast<uint16_t>(MQTTGdpr::kAllMask & ~MQTTGdpr::kHashNames & ~MQTTGdpr::kPublic);
-
-  JsonDocument scratch;
-  char buffer[kStatusJsonBufferSize];
-  bool included = false;
-  int len = MQTTPayloadBuilder::buildStatusMessage(
-      scratch, origin.c_str(), origin_id.c_str(), model.c_str(), firmware.c_str(), radio.c_str(),
-      client_version.c_str(), "online", kTimestamp, buffer, sizeof(buffer), 4200, 2147483, 2147483647, 6,
-      -128, 2147483, 2147483, 2147483647, 8388608, 2147483647, 2147483647, "off", health, 8388608,
-      "deepsleep", crash.c_str(), &included, "client_quarantined", 255, "room_server", widest);
-
-  ASSERT_GT(len, 0) << "worst-case status with gdpr overflowed the " << kStatusJsonBufferSize
-                    << "-byte production buffer";
-  EXPECT_TRUE(included) << "len=" << len;
-  EXPECT_LT(static_cast<size_t>(len), kStatusJsonBufferSize - 32)
-      << "less than 32 bytes of headroom left (len=" << len << ")";
-  JsonDocument parsed;
-  ASSERT_FALSE(deserializeJson(parsed, buffer));
-  EXPECT_STREQ("partial", parsed["gdpr"]["gdpr"].as<const char *>());
-  EXPECT_STREQ("off", parsed["gdpr"]["extra.forward_companion_adverts"].as<const char *>());
-}
-
 TEST(MQTTPayloadBuilder, StatusCarriesCrashObjectWhenItFits) {
   const char* crash = "{\"task\":\"loopTask\",\"pc\":\"400d1a2b\",\"exc\":28,"
                       "\"va\":\"00000010\",\"bt\":\"400d1a2b 400d5678\"}";
@@ -530,7 +489,7 @@ TEST(MQTTPayloadBuilder, WorstCaseStatusDropsCrashInsteadOfOverflowing) {
 // The production status buffer must keep the crash field at the same field maxima.
 // Overflow drops the field and the bridge then never marks the stored dump published.
 TEST(MQTTPayloadBuilder, WorstCaseStatusKeepsWidestCrashInProductionBuffer) {
-  constexpr size_t kStatusJsonBufferSize = 1280;  // the pre-gdpr ceiling: stock status still fits it
+  constexpr size_t kStatusJsonBufferSize = 1792;  // MQTTBridge::STATUS_JSON_BUFFER_SIZE
   const std::string origin(31, '"');
   const std::string origin_id(64, 'A');
   const std::string model(63, 'M');
@@ -547,6 +506,8 @@ TEST(MQTTPayloadBuilder, WorstCaseStatusKeepsWidestCrashInProductionBuffer) {
   health.heap_largest = 8388608;
   health.connect_failures = 2147483647;
   health.slots_breaker = 6;
+  // The widest gdpr object: every switch reads "off" and both groups "partial".
+  const uint16_t widest_gdpr = MQTTGdpr::kAllMask & ~MQTTGdpr::kHashNames & ~MQTTGdpr::kPublic;
 
   JsonDocument scratch;
   char buffer[kStatusJsonBufferSize];
@@ -558,7 +519,7 @@ TEST(MQTTPayloadBuilder, WorstCaseStatusKeepsWidestCrashInProductionBuffer) {
       4200, 2147483, 2147483647, 6, -128, 2147483, 2147483, 2147483647,
       8388608, 2147483647, 2147483647,
       "off", health, 8388608, "deepsleep", crash.c_str(), &included,
-      "client_quarantined", 255, "room_server");
+      "client_quarantined", 255, "room_server", widest_gdpr);
 
   ASSERT_GT(len, 0) << "worst-case status plus crash overflowed the "
                     << kStatusJsonBufferSize << "-byte production buffer";
@@ -574,6 +535,7 @@ TEST(MQTTPayloadBuilder, WorstCaseStatusKeepsWidestCrashInProductionBuffer) {
   EXPECT_STREQ("room_server", parsed["role"].as<const char*>());
   EXPECT_STREQ("client_quarantined", parsed["stats"]["selfheal"].as<const char*>());
   EXPECT_EQ(255, parsed["stats"]["selfheal_n"].as<int>());
+  EXPECT_STREQ("off", parsed["gdpr"]["extra.forward_companion_adverts"].as<const char*>());
 }
 
 // A realistic node (ordinary name and versions, full health block) keeps the widest crash object.

@@ -15,14 +15,14 @@ PacketFacts type(uint8_t payloadType) {
   return f;
 }
 
-PacketFacts channel(ChannelClass c, uint8_t payloadType = MQTTGdpr::kTypeGrpTxt) {
+PacketFacts channel(ChannelClass c, uint8_t payloadType = PAYLOAD_TYPE_GRP_TXT) {
   PacketFacts f = type(payloadType);
   f.channel = c;
   return f;
 }
 
 PacketFacts advert(uint8_t advType, bool position, bool own = false) {
-  PacketFacts f = type(MQTTGdpr::kTypeAdvert);
+  PacketFacts f = type(PAYLOAD_TYPE_ADVERT);
   f.advertType = advType;
   f.advertHasPosition = position;
   f.ownAdvert = own;
@@ -30,7 +30,7 @@ PacketFacts advert(uint8_t advType, bool position, bool own = false) {
 }
 
 PacketFacts multipart(uint8_t partType) {
-  PacketFacts f = type(MQTTGdpr::kTypeMultipart);
+  PacketFacts f = type(PAYLOAD_TYPE_MULTIPART);
   f.multipartType = partType;
   return f;
 }
@@ -38,9 +38,6 @@ PacketFacts multipart(uint8_t partType) {
 bool kept(const PacketFacts &f, uint16_t flags) {
   return MQTTGdpr::decide(f, flags).keep;
 }
-
-const uint8_t kRepeater = 2;
-const uint8_t kRoom = 3;
 
 // One of every kind the switches tell apart.
 struct Case {
@@ -54,23 +51,23 @@ std::vector<Case> everyKind() {
     { "response", type(1) },
     { "txt_msg", type(2) },
     { "ack", type(3) },
-    { "chat advert", advert(MQTTGdpr::kAdvertChat, false) },
-    { "chat advert + position", advert(MQTTGdpr::kAdvertChat, true) },
-    { "sensor advert + position", advert(MQTTGdpr::kAdvertSensor, true) },
-    { "repeater advert + position", advert(kRepeater, true) },
-    { "room advert + position", advert(kRoom, true) },
-    { "own chat advert + position", advert(MQTTGdpr::kAdvertChat, true, true) },
+    { "chat advert", advert(ADV_TYPE_CHAT, false) },
+    { "chat advert + position", advert(ADV_TYPE_CHAT, true) },
+    { "sensor advert + position", advert(ADV_TYPE_SENSOR, true) },
+    { "repeater advert + position", advert(ADV_TYPE_REPEATER, true) },
+    { "room advert + position", advert(ADV_TYPE_ROOM, true) },
+    { "own chat advert + position", advert(ADV_TYPE_CHAT, true, true) },
     { "public grp_txt", channel(ChannelClass::Public) },
-    { "public grp_data", channel(ChannelClass::Public, MQTTGdpr::kTypeGrpData) },
+    { "public grp_data", channel(ChannelClass::Public, PAYLOAD_TYPE_GRP_DATA) },
     { "wardriving grp_txt", channel(ChannelClass::Wardriving) },
     { "hashtag grp_txt", channel(ChannelClass::Hashtag) },
     { "private grp_txt", channel(ChannelClass::Private) },
-    { "private grp_data", channel(ChannelClass::Private, MQTTGdpr::kTypeGrpData) },
+    { "private grp_data", channel(ChannelClass::Private, PAYLOAD_TYPE_GRP_DATA) },
     { "anon_req", type(7) },
     { "path", type(8) },
     { "trace", type(9) },
     { "multipart", type(10) },
-    { "multipart ack", multipart(MQTTGdpr::kTypeAck) },
+    { "multipart ack", multipart(PAYLOAD_TYPE_ACK) },
     { "control", type(11) },
     { "reserved 12", type(12) },
     { "reserved 13", type(13) },
@@ -129,7 +126,7 @@ TEST(MQTTGdprFilter, StripFlagsFollowTheirSwitches) {
   EXPECT_EQ(MQTTGdpr::kStripSignal, MQTTGdpr::decide(f, MQTTGdpr::kSignal).strip);
   EXPECT_EQ(0, MQTTGdpr::decide(f, MQTTGdpr::kStandardMask).strip);
   EXPECT_EQ(MQTTGdpr::kStripPath | MQTTGdpr::kStripSignal,
-            MQTTGdpr::decide(type(MQTTGdpr::kTypePath), MQTTGdpr::kExtraMask).strip);
+            MQTTGdpr::decide(type(PAYLOAD_TYPE_PATH), MQTTGdpr::kExtraMask).strip);
 }
 
 TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
@@ -145,10 +142,10 @@ TEST(MQTTGdprFilter, MainSwitchThenOneKindBackOn) {
   const uint16_t publicBack = MQTTGdpr::setSwitch(enabled, *pub, true);
   EXPECT_TRUE(kept(channel(ChannelClass::Public), publicBack));
   EXPECT_FALSE(kept(channel(ChannelClass::Private), publicBack));
-  EXPECT_FALSE(kept(type(MQTTGdpr::kTypeTxtMsg), publicBack));
+  EXPECT_FALSE(kept(type(PAYLOAD_TYPE_TXT_MSG), publicBack));
   // Extra kinds were never touched by the main switch.
   EXPECT_TRUE(kept(channel(ChannelClass::Wardriving), publicBack));
-  EXPECT_TRUE(kept(type(MQTTGdpr::kTypeTrace), publicBack));
+  EXPECT_TRUE(kept(type(PAYLOAD_TYPE_TRACE), publicBack));
 }
 
 TEST(MQTTGdprFilter, ExtraGroupIsIndependentOfTheMainSwitch) {

@@ -1,21 +1,11 @@
 #include "MQTTGdprFilter.h"
 
 #include <MeshCore.h>
-#include <Packet.h>
 #include <Utils.h>
-#include <helpers/AdvertDataHelpers.h>
 #include <helpers/AdvertSignature.h>
 #include <string.h>
 
 namespace MQTTGdpr {
-
-static_assert(kTypeGrpTxt == PAYLOAD_TYPE_GRP_TXT && kTypeGrpData == PAYLOAD_TYPE_GRP_DATA &&
-                  kTypeAdvert == PAYLOAD_TYPE_ADVERT && kTypeTrace == PAYLOAD_TYPE_TRACE &&
-                  kTypeControl == PAYLOAD_TYPE_CONTROL && kTypeAnonReq == PAYLOAD_TYPE_ANON_REQ &&
-                  kTypeMultipart == PAYLOAD_TYPE_MULTIPART && kTypeAck == PAYLOAD_TYPE_ACK,
-              "MQTTGdpr payload types must match src/Packet.h");
-static_assert(kAdvertChat == ADV_TYPE_CHAT && kAdvertSensor == ADV_TYPE_SENSOR,
-              "MQTTGdpr advert kinds must match AdvertDataHelpers.h");
 
 // Provenance, as for BANNED_ALERT_CHANNELS in AlertReporter.cpp:
 //   echo 'izOH6cXN6mrJ5e26oRXNcg==' | base64 -d | xxd -p -c 16      (Public)
@@ -31,25 +21,12 @@ const ChannelKey kWardrivingKey = { 0x81,
 ChannelKey hashtagKey(const char *name) {
   ChannelKey out;
   memset(&out, 0, sizeof(out));
-  if (name == nullptr) return out;
   uint8_t digest[32];
   mesh::Utils::sha256(digest, sizeof(digest), reinterpret_cast<const uint8_t *>(name),
                       static_cast<int>(strlen(name)));
   memcpy(out.key, digest, sizeof(out.key));
   mesh::Utils::sha256(&out.hash, 1, out.key, sizeof(out.key));
   return out;
-}
-
-bool refreshChannelKeys(const char names[kMaxChannels][kChannelNameSize], ChannelKeys *keys) {
-  if (names == nullptr || keys == nullptr) return false;
-  if (memcmp(keys->from, names, sizeof(keys->from)) == 0) return false;
-  memcpy(keys->from, names, sizeof(keys->from));
-  keys->count = 0;
-  for (size_t i = 0; i < kMaxChannels; ++i) {
-    if (names[i][0] == '\0') continue;
-    keys->keys[keys->count++] = hashtagKey(names[i]);
-  }
-  return true;
 }
 
 bool channelMatches(const ChannelKey &key, const uint8_t *payload, int payloadLen) {
@@ -65,13 +42,14 @@ bool channelMatches(const ChannelKey &key, const uint8_t *payload, int payloadLe
   return mesh::Utils::MACThenDecrypt(secret, data, payload + 1, payloadLen - 1) > 0;
 }
 
-ChannelClass classifyChannel(const uint8_t *payload, int payloadLen, const ChannelKeys *listed) {
+ChannelClass classifyChannel(const uint8_t *payload, int payloadLen,
+                             const char listed[kMaxChannels][kChannelNameSize]) {
   if (channelMatches(kPublicKey, payload, payloadLen)) return ChannelClass::Public;
   // Before the listed names, so #wardriving follows its own switch even if listed.
   if (channelMatches(kWardrivingKey, payload, payloadLen)) return ChannelClass::Wardriving;
-  if (listed != nullptr) {
-    for (uint8_t i = 0; i < listed->count; ++i) {
-      if (channelMatches(listed->keys[i], payload, payloadLen)) return ChannelClass::Hashtag;
+  for (size_t i = 0; i < kMaxChannels; ++i) {
+    if (listed[i][0] != '\0' && channelMatches(hashtagKey(listed[i]), payload, payloadLen)) {
+      return ChannelClass::Hashtag;
     }
   }
   return ChannelClass::Private;
@@ -86,14 +64,14 @@ static bool advertSigned(const mesh::Packet &packet) {
 }
 
 PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *ownPubKey,
-                     const ChannelKeys *listed) {
+                     const char listed[kMaxChannels][kChannelNameSize]) {
   PacketFacts facts;
   facts.payloadType = packet.getPayloadType();
-  if (facts.payloadType == kTypeGrpTxt || facts.payloadType == kTypeGrpData) {
+  if (facts.payloadType == PAYLOAD_TYPE_GRP_TXT || facts.payloadType == PAYLOAD_TYPE_GRP_DATA) {
     if ((flags & kChannelFlags) != 0) {
       facts.channel = classifyChannel(packet.payload, packet.payload_len, listed);
     }
-  } else if (facts.payloadType == kTypeAdvert) {
+  } else if (facts.payloadType == PAYLOAD_TYPE_ADVERT) {
     // pub_key(32) + timestamp(4) + signature(64), then the app data's flags byte.
     const int flagsAt = PUB_KEY_SIZE + 4 + SIGNATURE_SIZE;
     if (packet.payload_len > flagsAt) {
@@ -105,16 +83,15 @@ PacketFacts factsFor(const mesh::Packet &packet, uint16_t flags, const uint8_t *
     // could put the key in front of another node's position and have it forwarded.
     facts.ownAdvert = ownPubKey != nullptr && packet.payload_len >= PUB_KEY_SIZE &&
                       memcmp(packet.payload, ownPubKey, PUB_KEY_SIZE) == 0 && advertSigned(packet);
-  } else if (facts.payloadType == kTypeMultipart && packet.payload_len > 0) {
+  } else if (facts.payloadType == PAYLOAD_TYPE_MULTIPART && packet.payload_len > 0) {
     facts.multipartType = packet.payload[0] & 0x0F;
   }
   return facts;
 }
 
-void stripPath(mesh::Packet *packet, uint8_t *raw, uint8_t *rawLen) {
-  if (packet == nullptr) return;
-  packet->path_len = 0;
-  if (raw != nullptr && rawLen != nullptr) *rawLen = packet->writeTo(raw);
+void stripPath(mesh::Packet &packet, uint8_t *raw, uint8_t &rawLen) {
+  packet.path_len = 0;
+  rawLen = packet.writeTo(raw);
 }
 
 void hashedOrigin(const uint8_t *pubKey, char *out, size_t outSize) {

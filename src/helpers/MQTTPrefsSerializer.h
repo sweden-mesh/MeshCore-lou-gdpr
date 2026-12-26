@@ -503,33 +503,33 @@ class MQTTPrefsSerializer : public ConfigSerializer {
     }
   };
 
-  static_assert(sizeof(MQTTPrefs::gdprChannels) / sizeof(MQTTPrefs::gdprChannels[0]) ==
+  static_assert(sizeof(MQTTPrefs::gdpr_channels) / sizeof(MQTTPrefs::gdpr_channels[0]) ==
                     MQTTGdpr::kMaxChannels,
                 "gdpr channel capacity");
-  static_assert(sizeof(MQTTPrefs::gdprChannels[0]) == MQTTGdpr::kChannelNameSize, "gdpr channel name size");
+  static_assert(sizeof(MQTTPrefs::gdpr_channels[0]) == MQTTGdpr::kChannelNameSize, "gdpr channel name size");
 
   // Absent group keeps the all-forward default, so older files load as stock.
   class GdprPrefs : public ConfigSerializer {
     MQTTPrefs *_prefs;
     int32_t _flags;
-    bool _seenFlags = false;
-    bool _seenCh[MQTTGdpr::kMaxChannels] = {};
+    bool _seen_flags = false;
+    bool _seen_channels[MQTTGdpr::kMaxChannels] = {};
 
   protected:
     void structure() override {
-      defStrict("flags", _flags, _seenFlags);
-      defStrict("ch1", _prefs->gdprChannels[0], sizeof(_prefs->gdprChannels[0]), _seenCh[0]);
-      defStrict("ch2", _prefs->gdprChannels[1], sizeof(_prefs->gdprChannels[1]), _seenCh[1]);
-      defStrict("ch3", _prefs->gdprChannels[2], sizeof(_prefs->gdprChannels[2]), _seenCh[2]);
-      defStrict("ch4", _prefs->gdprChannels[3], sizeof(_prefs->gdprChannels[3]), _seenCh[3]);
-      defStrict("ch5", _prefs->gdprChannels[4], sizeof(_prefs->gdprChannels[4]), _seenCh[4]);
-      defStrict("ch6", _prefs->gdprChannels[5], sizeof(_prefs->gdprChannels[5]), _seenCh[5]);
-      defStrict("ch7", _prefs->gdprChannels[6], sizeof(_prefs->gdprChannels[6]), _seenCh[6]);
-      defStrict("ch8", _prefs->gdprChannels[7], sizeof(_prefs->gdprChannels[7]), _seenCh[7]);
+      defStrict("flags", _flags, _seen_flags);
+      defStrict("ch1", _prefs->gdpr_channels[0], sizeof(_prefs->gdpr_channels[0]), _seen_channels[0]);
+      defStrict("ch2", _prefs->gdpr_channels[1], sizeof(_prefs->gdpr_channels[1]), _seen_channels[1]);
+      defStrict("ch3", _prefs->gdpr_channels[2], sizeof(_prefs->gdpr_channels[2]), _seen_channels[2]);
+      defStrict("ch4", _prefs->gdpr_channels[3], sizeof(_prefs->gdpr_channels[3]), _seen_channels[3]);
+      defStrict("ch5", _prefs->gdpr_channels[4], sizeof(_prefs->gdpr_channels[4]), _seen_channels[4]);
+      defStrict("ch6", _prefs->gdpr_channels[5], sizeof(_prefs->gdpr_channels[5]), _seen_channels[5]);
+      defStrict("ch7", _prefs->gdpr_channels[6], sizeof(_prefs->gdpr_channels[6]), _seen_channels[6]);
+      defStrict("ch8", _prefs->gdpr_channels[7], sizeof(_prefs->gdpr_channels[7]), _seen_channels[7]);
     }
 
   public:
-    explicit GdprPrefs(MQTTPrefs *prefs) : _prefs(prefs), _flags(prefs->gdprFlags) {}
+    explicit GdprPrefs(MQTTPrefs *prefs) : _prefs(prefs), _flags(prefs->gdpr_flags) {}
     void apply(bool *repaired) {
       // Unknown bits are a newer firmware's switches; dropping them forwards
       // that kind, which is what this firmware does anyway. A value that cannot
@@ -542,13 +542,13 @@ class MQTTPrefsSerializer : public ConfigSerializer {
         *repaired = true;
       }
       for (size_t i = 0; i < MQTTGdpr::kMaxChannels; ++i) {
-        char *name = _prefs->gdprChannels[i];
+        char *name = _prefs->gdpr_channels[i];
         if (name[0] != '\0' && !MQTTGdpr::channelNameValid(name)) {
-          memset(name, 0, sizeof(_prefs->gdprChannels[i]));
+          memset(name, 0, sizeof(_prefs->gdpr_channels[i]));
           *repaired = true;
         }
       }
-      _prefs->gdprFlags = static_cast<uint16_t>(_flags);
+      _prefs->gdpr_flags = static_cast<uint16_t>(_flags);
     }
   };
 

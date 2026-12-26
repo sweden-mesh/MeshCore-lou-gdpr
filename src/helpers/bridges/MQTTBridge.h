@@ -160,6 +160,7 @@ private:
     // retried instead of looking complete (F06).
     unsigned long token_expires_at;
     unsigned long applied_token_expires_at;
+    bool token_has_email;           // the token in the buffer carries mqtt.email
     unsigned long last_token_renewal;
 
     // Custom broker settings (only used when preset_name is "custom")
@@ -409,9 +410,6 @@ private:
   Timezone _timezone_storage;
   Timezone* _timezone;
 
-  // gdpr.channels keys, re-derived on Core 1 (the radio callback) when the list changes.
-  MQTTGdpr::ChannelKeys _gdprChannelKeys = {};
-
   // Core 1-only staging: written by storeRawRadioData(), consumed by queuePacket().
   // No mutex needed — both call sites run on Core 1 in guaranteed sequence.
   static const size_t LAST_RAW_DATA_SIZE = 256;
@@ -454,7 +452,7 @@ private:
   // Raised to 1152 for the self-heal fields, which left 20 bytes at the maxima; the
   // status build has no stack fallback any more, so this costs no RAM.
   // 1280 keeps a maximum-width crash field on that same payload.
-  // 1792 adds the gdpr object at its widest (every switch listed, ~410 B; 1658 B
+  // 1792 adds the gdpr object at its widest (every switch listed, ~470 B; 1658 B
   // measured at the maxima with the crash field). Still inside the publish buffer.
   static const size_t STATUS_JSON_BUFFER_SIZE = 1792;
   static_assert(STATUS_JSON_BUFFER_SIZE <= PUBLISH_JSON_BUFFER_SIZE,
@@ -646,6 +644,10 @@ private:
   void applyPendingSlotReconfigures(); // Apply at most one queued reconfigure; connecting ones honor the guard
   void maintainSlotConnections();      // Maintain all slot connections (token renewal, reconnect)
   void maintainSlotConnection(int index, unsigned long now_millis, unsigned long current_time, bool time_synced, bool& reconnect_attempted, bool& teardown_attempted);
+  // gdpr.broker_email was switched off after the slot's token was minted with the email.
+  bool tokenEmailWithheld(const MQTTSlot& slot) const {
+    return slot.token_has_email && (_obs->gdpr_flags & MQTTGdpr::kBrokerEmail) != 0;
+  }
   bool createSlotAuthToken(int index); // Create/renew JWT token for a slot
   unsigned long slotTokenLifetime(int index) const; // effective JWT lifetime (preset/default minus slot stagger), seconds
   // payload_len is the serialized length the builder already returned. Every caller
@@ -680,10 +682,7 @@ private:
   // connected slot it is meant for. Runs on the MQTT task (Core 0) only.
   bool publishNeighbors();
 #endif
-  // gdpr.*: false drops the packet; otherwise *strip says what to take out of
-  // the queued copy (MQTTGdpr::kStrip*). Runs on Core 1 before queueing.
-  bool gdprAllows(const mesh::Packet *packet, uint8_t *strip);
-  void queuePacket(mesh::Packet* packet, bool is_tx, uint8_t gdprStrip);
+  void queuePacket(mesh::Packet* packet, bool is_tx);
   void applyGdprStrip(QueuedPacket &queued, uint8_t gdprStrip);
   void dequeuePacket();
   bool isAnySlotConnected();
@@ -928,10 +927,10 @@ public:
   /** Could one more slot be activated now, within the active-slot cap? */
   bool hasRoomForAnotherSlot() const { return activatedSlotCount() < _max_active_slots; }
   /** Resolved origin for MQTT JSON: node_name when mqtt_origin is empty, else mqtt_origin (with quote stripping).
-   *  With gdpr.extra.hash_names on and selfPubKey given, the key prefix instead
+   *  With gdpr.extra.hash_names on and self_pub_key given, the key prefix instead
    *  (MQTTGdpr::hashedOrigin). */
   static void getEffectiveMqttOrigin(const char* node_name, const MQTTPrefs* obs, char* buf, size_t buf_size,
-                                     const uint8_t* selfPubKey = nullptr);
+                                     const uint8_t* self_pub_key = nullptr);
   static const char* effectiveNtpPrimary(const MQTTPrefs* obs);
   /** Sync system clock via NTP. force=true bypasses the 5s post-sync rate limit.
    *  primary_only=true tests just the effective primary server (no fallback walk) so a

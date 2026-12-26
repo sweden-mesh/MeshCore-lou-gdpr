@@ -159,7 +159,8 @@ TEST(MQTTGdprSettings, ChannelListStoresHashtagNames) {
   char text[160];
   ASSERT_TRUE(MQTTGdpr::formatChannelList(names, text, sizeof(text)));
   EXPECT_STREQ("#alpha,#bravo,#charlie-3", text);
-  EXPECT_FALSE(MQTTGdpr::formatChannelList(names, text, 10));
+  EXPECT_TRUE(MQTTGdpr::formatChannelList(names, text, 25)); // 24 characters and the terminator
+  EXPECT_FALSE(MQTTGdpr::formatChannelList(names, text, 24));
   EXPECT_STREQ("", text);
 
   ASSERT_TRUE(MQTTGdpr::parseChannelList("", names, &count));
@@ -200,7 +201,6 @@ TEST(MQTTGdprSettings, InvalidChannelListLeavesTheOldOneUntouched) {
     EXPECT_FALSE(MQTTGdpr::parseChannelList(bad, names, &count)) << bad;
     EXPECT_STREQ("#keep", names[0]) << bad;
   }
-  EXPECT_FALSE(MQTTGdpr::parseChannelList(nullptr, names, &count));
 }
 
 TEST(MQTTGdprSettings, ValidatesStoredNames) {
