@@ -1726,8 +1726,7 @@ void MQTTBridge::mqttTaskLoop() {
             (uint32_t)millis(), (uint32_t)last_ntp_attempt, ntp_retries)) {
       ntp_retries = NetworkPolicy::ntpRetriesAfterRetry(ntp_retries);
       syncTimeWithNTP(/*force=*/false, /*primary_only=*/false,
-                      NetworkPolicy::ntpRetryAttemptsPerServer(
-                          MQTTConnectionPolicy::jwtClockAvailable(_clock_trust)));
+                      NetworkPolicy::ntpRetryAttemptsPerServer(_slots_setup_done));
       last_ntp_attempt = millis();
     }
 
@@ -1746,6 +1745,9 @@ void MQTTBridge::mqttTaskLoop() {
       MQTTConnectionPolicy::refusalStreakNote(_slot_refusal_resync[i]);
       const uint32_t since_secs = refusal_resync_ever
           ? (uint32_t)(now - last_refusal_resync) / 1000UL : UINT32_MAX;
+      // A sync that ended a moment ago, as the retry above may have done in this pass, is not
+      // repeated, nor counted as this refusal's: the next refusal asks.
+      if (_ntp_synced && millis() - _last_ntp_sync < 5000) continue;
       // Not stopped by an earlier slot in this pass: the one sync below is theirs too.
       if (MQTTConnectionPolicy::refusalResyncDue(
               _slot_refusal_resync[i], _slots[i].reconnect_backoff,
@@ -2357,6 +2359,8 @@ bool MQTTBridge::setupSlot(int index) {
   if (!MQTTConnectionPolicy::slotMayStart(wants_jwt, _clock_trust)) {
     MQTT_DEBUG_PRINTLN("MQTT%d waits for a clock: no NTP server answered and none was set",
                        index + 1);
+    // Its client of before a reconfigure would hold a position while it waits.
+    if (slot.client != nullptr && clientStateIsLive(slot.client_state)) stopSlotClient(index);
     return false;
   }
 

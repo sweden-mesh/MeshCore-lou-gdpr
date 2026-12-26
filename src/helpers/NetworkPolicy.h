@@ -183,10 +183,10 @@ static constexpr bool ntpRetryDue(bool verified, bool connected,
          (uint32_t)(now_ms - last_attempt_ms) >= ntpRetryIntervalMs(retries);
 }
 
-// A retry while the node already runs on a clock asks each server once: the slots are
-// up, and the walk blocks the task that publishes for them.
-static constexpr int ntpRetryAttemptsPerServer(bool clock_usable) {
-  return clock_usable ? 1 : 2;
+// A retry once the slots have been set up asks each server once: a password slot may be
+// publishing also while there is no clock, and the walk blocks the task that does it.
+static constexpr int ntpRetryAttemptsPerServer(bool slots_set_up) {
+  return slots_set_up ? 1 : 2;
 }
 
 static constexpr NetworkMedium bootSelection(bool ethernet_connected,

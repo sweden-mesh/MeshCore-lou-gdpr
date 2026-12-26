@@ -708,10 +708,10 @@ private:
   bool isSlotIATAValid(int index) const;
   void copySlotIata(int index);
   bool isSlotReady(int index, char* reason_buf = nullptr, size_t reason_size = 0) const;
-  // For the status and diag lines: a JWT slot held back for want of a clock, and a JWT
-  // slot whose refusal the unverified clock may explain.
   bool positionReservedFrom(int index) const;
   bool heldBackForLowerSlot(int index);
+  // For the status and diag lines: a JWT slot held back for want of a clock, and a JWT
+  // slot whose refusal the unverified clock may explain.
   bool slotWaitsForClock(int index) const;
   bool slotShowsNoClock(int index) const;
   bool slotRefusalSuspectsClock(int index) const;
