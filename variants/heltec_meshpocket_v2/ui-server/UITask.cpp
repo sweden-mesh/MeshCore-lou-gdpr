@@ -1,4 +1,5 @@
 // Based on src/helpers/ui/server/UITask.cpp at upstream 88bbae29.
+#include <helpers/TimeCame.h>
 #include "UITask.h"
 #include <helpers/ForkText.h>
 #include "target.h"
@@ -128,7 +129,7 @@ long UITask::renderCurrScreen() {
 
 int UITask::readPrimaryButton() {
 #ifdef MESHPOCKET_V2_ROOM_SERVER
-  if (millis() < _next_read) return BUTTON_EVENT_NONE;
+  if (!timeCame(millis(), _next_read, SCREEN_AHEAD_MILLIS)) return BUTTON_EVENT_NONE;
   const int state = digitalRead(PIN_USER_BTN);
   const bool pressed = state == USER_BTN_PRESSED && state != _prevBtnState;
   _prevBtnState = state;
@@ -188,12 +189,12 @@ void UITask::loop() {
   }
 
   if (_display->isOn()) {
-    if (millis() >= _next_refresh) {
+    if (timeCame(millis(), _next_refresh, SCREEN_AHEAD_MILLIS)) {
       const long interval = renderCurrScreen();
       _display->endFrame();
       _next_refresh = millis() + interval;
     }
-    if (millis() > _auto_off) _display->turnOff();
+    if (timeCame(millis(), _auto_off, SCREEN_AHEAD_MILLIS)) _display->turnOff();
   }
 
   if (_powering_off_at > 0) { // power off timer armed
@@ -202,7 +203,7 @@ void UITask::loop() {
     delay(1000);
     digitalWrite(LED_PIN, !LED_STATE_ON); // off LED
 #endif
-    if (millis() > _powering_off_at) {
+    if (timeCame(millis(), _powering_off_at, SCREEN_AHEAD_MILLIS)) {
       _board->powerOff();  // should not return
     }
   }

@@ -114,6 +114,7 @@ mesh::Packet* Fork::stampAdvert(mesh::Packet* pkt) {
   uint32_t clock;
   memcpy(&clock, ts, 4);
   const uint32_t stamp = upkeepAdvertStamp(clock, _stamp_saved, _stamp_last);
+  const bool save_stamp = upkeepAdvertStampSave(stamp, _stamp_saved, clock, _stamp_last);
   _stamp_last = stamp;
   uint8_t* sig = ts + 4;
   uint8_t* app_data = sig + SIGNATURE_SIZE;
@@ -144,7 +145,7 @@ mesh::Packet* Fork::stampAdvert(mesh::Packet* pkt) {
     memcpy(ts, &stamp, 4);
     _mesh.self_id.sign(sig, message, PUB_KEY_SIZE + 4 + app_len);
   }
-  if (upkeepAdvertStampSave(stamp, _stamp_saved)) {
+  if (save_stamp) {
     _stamp_saved = stamp;
     File file = openWrite(_mesh._fs, UPKEEP_STAMP_FILE);
     if (file) {

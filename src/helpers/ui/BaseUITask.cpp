@@ -1,16 +1,17 @@
 #include "BaseUITask.h"
 #include <Arduino.h>
+#include <helpers/TimeCame.h>
 
 void BaseUITask::loop() {
   if (_display->isOn()) {
-    if (millis() >= _next_refresh) {
+    if (timeCame(millis(), _next_refresh, SCREEN_AHEAD_MILLIS)) {
       _display->startFrame();
       long interval = renderCurrScreen();
       _display->endFrame();
 
       _next_refresh = millis() + interval;
     }
-    if (millis() > _auto_off) {
+    if (timeCame(millis(), _auto_off, SCREEN_AHEAD_MILLIS)) {
       _display->turnOff();
     }
   }
