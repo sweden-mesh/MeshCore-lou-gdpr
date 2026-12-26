@@ -36,6 +36,7 @@
 #include <esp_random.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
+#include <helpers/LongUptime.h>
 #include "../ESP32Board.h"   // RTC_TIME_MIN, pinned against the policy's copy below
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
@@ -273,8 +274,8 @@ static void agentLogHeap(const char* location, const char* message, const char* 
 // Singleton for formatMqttStatusReply (set in begin(), cleared in end())
 static MQTTBridge* s_mqtt_bridge_instance = nullptr;
 
-unsigned long MQTTBridge::getWifiConnectedAtMillis() {
-  return activeNetworkLink().connectedAtMillis();
+uint32_t MQTTBridge::getWifiConnectedAtSecs() {
+  return activeNetworkLink().connectedAtSecs();
 }
 
 #if defined(WITH_MQTT_NEIGHBORS)
@@ -3891,7 +3892,7 @@ void MQTTBridge::publishStatusToSlot(int index) {
   int packets_received = -1;
 
   if (_board) battery_mv = _board->getBattMilliVolts();
-  if (_ms) uptime_secs = _ms->getMillis() / 1000;
+  uptime_secs = (int)longUptimeSecs();
   if (_dispatcher) {
     errors = _dispatcher->getErrFlags();
     tx_air_secs = _dispatcher->getTotalAirTime() / 1000;
@@ -4917,7 +4918,7 @@ bool MQTTBridge::publishStatus() {
   int packets_received = -1;
 
   if (_board) battery_mv = _board->getBattMilliVolts();
-  if (_ms) uptime_secs = _ms->getMillis() / 1000;
+  uptime_secs = (int)longUptimeSecs();
   if (_dispatcher) {
     errors = _dispatcher->getErrFlags();
     tx_air_secs = _dispatcher->getTotalAirTime() / 1000;

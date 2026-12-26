@@ -86,7 +86,7 @@ class NetworkLink {
   // Live lwIP resolver list, gateway, and the DNS each medium's lease installed.
   virtual void formatDns(char* reply, size_t reply_size) const = 0;
 
-  virtual unsigned long connectedAtMillis() const = 0;
+  virtual uint32_t connectedAtSecs() const = 0;   // seconds since boot (LongUptime.h), 0 = not connected
   virtual uint8_t lastDisconnectReason() const = 0;
   virtual unsigned long lastDisconnectTime() const = 0;
   virtual AlertFaultPolicy::OutageSnapshot outageSnapshot() const = 0;

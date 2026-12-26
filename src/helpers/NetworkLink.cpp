@@ -3,6 +3,7 @@
 #if defined(ESP_PLATFORM)
 
 #include "LinkStallPolicy.h"
+#include <helpers/LongUptime.h>
 #include <helpers/MQTTConnectionPolicy.h>
 #include "WifiPromptReconnectPolicy.h"
 #include "WifiPowerSavePolicy.h"
@@ -87,7 +88,7 @@ static void formatCurrentDnsServers(char* out, size_t out_size) {
 class NetworkLinkBase : public NetworkLink {
  protected:
   std::atomic<uint64_t> _outage_bits{AlertFaultPolicy::packOutageSnapshot({false, 0, 0})};
-  std::atomic<unsigned long> _connected_at{0};
+  std::atomic<uint32_t> _connected_at{0};   // seconds since boot, 0 = not connected
   std::atomic<unsigned long> _last_disconnect_time{0};
   std::atomic<uint8_t> _last_disconnect_reason{0};
   bool _status_initialized = false;
@@ -108,9 +109,9 @@ class NetworkLinkBase : public NetworkLink {
                        std::memory_order_release);
   }
 
-  void noteConnected(unsigned long now_ms) {
+  void noteConnected() {
     if (_connected_at.load(std::memory_order_relaxed) == 0) {
-      _connected_at.store(now_ms, std::memory_order_relaxed);
+      _connected_at.store(linkUpStamp(longUptimeSecs()), std::memory_order_relaxed);
     }
     setOutage(AlertFaultPolicy::applyWifiGotIp(outage()));
   }
@@ -124,7 +125,7 @@ class NetworkLinkBase : public NetworkLink {
 
 
  public:
-  unsigned long connectedAtMillis() const override {
+  uint32_t connectedAtSecs() const override {
     return _connected_at.load(std::memory_order_relaxed);
   }
 
@@ -469,7 +470,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
             NETWORK_DEBUG_PRINTLN("WiFi connected: %s (AP %s, ch %d, %d dBm)",
                 IPAddress(info.got_ip.ip_info.ip.addr).toString().c_str(),
                 WiFi.BSSIDstr().c_str(), (int)WiFi.channel(), (int)WiFi.RSSI());
-            noteConnected(millis());
+            noteConnected();
             _reconnect_backoff_attempt = 0;
             _prompt_reconnect_pending.store(false, std::memory_order_relaxed);
             _prompt_reconnect_used.store(false, std::memory_order_relaxed);
@@ -500,14 +501,14 @@ class WiFiNetworkLink final : public NetworkLinkBase {
       WiFi.begin(_as_twin ? _twin : _ssid, _password);
     } else {
       setStallLinkState(true);
-      noteConnected(millis());
+      noteConnected();
     }
     return true;
   }
 
   NetworkTransition maintain(uint32_t now_ms, uint8_t wifi_power_save) override {
     const bool connected = isConnected();
-    if (connected && connectedAtMillis() == 0) noteConnected(now_ms);
+    if (connected && connectedAtSecs() == 0) noteConnected();
 
     if (!_status_initialized) {
       _last_connected = connected;
@@ -560,7 +561,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
     const bool up_edge = connected && !_last_connected;
     if (!up_edge && !_stall_reconnect_pending &&
         (uint32_t)(now_ms - _last_status_check) <= 10000) {
-      if (connected && outage().down) noteConnected(now_ms);
+      if (connected && outage().down) noteConnected();
       return NetworkTransition::None;
     }
     _last_status_check = now_ms;
@@ -570,7 +571,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
       if (transitioned) {
         setOutage(AlertFaultPolicy::applyWifiStatus(
             now_ms, true, outage(), true));
-        _connected_at.store(now_ms, std::memory_order_relaxed);
+        _connected_at.store(linkUpStamp(longUptimeSecs()), std::memory_order_relaxed);
         _reconnect_backoff_attempt = 0;
         applyPowerPrefs(wifi_power_save);
         snapshotDns();
@@ -690,7 +691,7 @@ class EthernetNetworkLink final : public NetworkLinkBase {
           case ARDUINO_EVENT_ETH_GOT_IP:
             _event_state.store(static_cast<uint8_t>(EventState::GotIp),
                                std::memory_order_relaxed);
-            noteConnected(millis());
+            noteConnected();
             // Taken here rather than at the maintain() edge: this is the moment
             // the lease installed the resolver, before a Wi-Fi fallback lease
             // can overwrite it.
@@ -721,7 +722,7 @@ class EthernetNetworkLink final : public NetworkLinkBase {
     const bool started = beginConfiguredCH390(_hostname);
 #endif
     _started.store(started, std::memory_order_release);
-    if (started && isConnected()) noteConnected(millis());
+    if (started && isConnected()) noteConnected();
     return started;
   }
 
@@ -753,20 +754,20 @@ class EthernetNetworkLink final : public NetworkLinkBase {
       setOutage(AlertFaultPolicy::applyWifiStatus(
           now_ms, connected, outage(), false));
       if (connected) {
-        noteConnected(now_ms);
+        noteConnected();
         snapshotDns();
       }
       return NetworkTransition::None;
     }
 
     if (connected == _last_connected) {
-      if (connected && outage().down) noteConnected(now_ms);
+      if (connected && outage().down) noteConnected();
       return NetworkTransition::None;
     }
 
     _last_connected = connected;
     if (connected) {
-      _connected_at.store(now_ms, std::memory_order_relaxed);
+      _connected_at.store(linkUpStamp(longUptimeSecs()), std::memory_order_relaxed);
       setOutage(AlertFaultPolicy::applyWifiStatus(
           now_ms, true, outage(), true));
       snapshotDns();
@@ -1314,10 +1315,10 @@ class AutomaticNetworkLink final : public NetworkLink {
              current, NetworkPolicy::mediumName(selected),
              gateway.toString().c_str(), eth_lease, wifi_lease);
   }
-  unsigned long connectedAtMillis() const override {
+  uint32_t connectedAtSecs() const override {
     const NetworkMedium selected = _selected.load(std::memory_order_acquire);
     return selected == NetworkMedium::None
-        ? 0 : selectedInterface(selected).connectedAtMillis();
+        ? 0 : selectedInterface(selected).connectedAtSecs();
   }
   uint8_t lastDisconnectReason() const override {
     const NetworkMedium selected = _selected.load(std::memory_order_acquire);

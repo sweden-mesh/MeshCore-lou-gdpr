@@ -14,6 +14,7 @@
 #include <SHA256.h>
 
 #include <helpers/CommonCLI.h>
+#include <helpers/LongUptime.h>
 #include <helpers/NetworkLink.h>
 #include <helpers/MQTTPacketFilter.h>
 #include <helpers/MQTTNeighborsPolicy.h>
@@ -963,7 +964,7 @@ void WebConfigServer::handleStatus(AsyncWebServerRequest* req) {
     }
     doc["board_cmds"] = board_cmds;
   }
-  doc["uptime_s"] = millis() / 1000;
+  doc["uptime_s"] = longUptimeSecs();
   doc["runtime_slots"] = RUNTIME_MQTT_SLOTS;
   doc["max_slots"] = MAX_MQTT_SLOTS;
   // Servers the UI should expose: only as many as can actually be active at

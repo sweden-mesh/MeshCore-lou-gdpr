@@ -17,6 +17,7 @@
 #include "AlertReporter.h"  // for alertReporterBannedChannelMatch[Hex]()
 #include <helpers/MQTTObserverValidation.h>  // pure input validators (host-testable)
 #include "NetworkLink.h"
+#include "LongUptime.h"
 #include "WifiPowerSavePolicy.h"     // one powersave value->mode/name mapping
 #include "WifiTxPowerPolicy.h"       // wifi.txpower parsing and dBm formatting
 #include <Utils.h>
@@ -1307,10 +1308,9 @@ bool ObserverConfig::handleGetCmd(uint32_t sender_timestamp, const char* config,
                  network.mediumName(), network.localIP().toString().c_str(), signal);
       }
 #ifdef WITH_MQTT_BRIDGE
-      unsigned long connect_at = MQTTBridge::getWifiConnectedAtMillis();
+      const uint32_t connect_at = MQTTBridge::getWifiConnectedAtSecs();
       if (connect_at != 0) {
-        unsigned long uptime_ms = millis() - connect_at;
-        unsigned long uptime_sec = uptime_ms / 1000;
+        unsigned long uptime_sec = linkUpFor(longUptimeSecs(), connect_at);
         unsigned long d = uptime_sec / 86400;
         unsigned long h = (uptime_sec % 86400) / 3600;
         unsigned long m = (uptime_sec % 3600) / 60;

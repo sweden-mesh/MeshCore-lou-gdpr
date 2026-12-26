@@ -884,7 +884,7 @@ public:
     return (uint8_t)__builtin_popcount(_connected_mask.load(std::memory_order_acquire));
   }
 
-  static unsigned long getWifiConnectedAtMillis();
+  static uint32_t getWifiConnectedAtSecs();
 
   /**
    * Current alert-network outage snapshot for AlertReporter: down, started_ms,
