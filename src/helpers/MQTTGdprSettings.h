@@ -1,6 +1,6 @@
 #pragma once
 
-#include "MQTTPacketFilter.h"
+#include "helpers/MQTTPacketFilter.h"
 
 #include <stddef.h>
 #include <stdint.h>
