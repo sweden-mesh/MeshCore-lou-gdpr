@@ -203,13 +203,14 @@ void Fork::onAdvert(const mesh::Identity& id, uint32_t timestamp, const uint8_t*
 }
 #endif
 
-#ifdef FORK_RETX
+#ifdef FORK_LOAD
 // Every packet heard, before Mesh reads it: its airtime is the channel's load, and a copy of a
 // flood this node holds to retransmit counts towards retx.dups (helpers/UpkeepLogic.h).
 void Fork::onHeard(const mesh::Packet* pkt) {
   const uint32_t now = _mesh._ms->getMillis();
   const uint32_t window_ms = (uint32_t)_upkeep.retx_window * 1000UL;
   upkeepLoadAdd(&_load, now, window_ms, _mesh._radio->getEstAirtimeFor(pkt->getRawLength()));
+#ifdef FORK_RETX
   if (_upkeep.retx_dups == 0 || !pkt->isRouteFlood()) return;
   for (int i = 0; i < _mesh._mgr->getOutboundTotal(); i++) {
     mesh::Packet* held = _mesh._mgr->getOutboundByIdx(i);
@@ -225,8 +226,11 @@ void Fork::onHeard(const mesh::Packet* pkt) {
     }
     return;
   }
+#endif
 }
+#endif
 
+#ifdef FORK_RETX
 uint32_t Fork::stretchDelay(uint32_t delay_ms) {
   if (_upkeep.retx_stretch == 0) return delay_ms;
   const uint32_t load = upkeepLoadPermille(&_load, _mesh._ms->getMillis(), (uint32_t)_upkeep.retx_window * 1000UL);

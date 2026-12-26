@@ -40,9 +40,7 @@ bool Fork::filterDropsForward(const mesh::Packet* packet) {
     f.origin = packet->path;
     f.origin_len = packet->getPathHashSize();
   }
-#ifdef FORK_RETX
   f.load_permille = upkeepLoadPermille(&_load, _mesh._ms->getMillis(), (uint32_t)_upkeep.retx_window * 1000UL);
-#endif
   return filterDrops(_filter, FILTER_RULES, &f);
 }
 

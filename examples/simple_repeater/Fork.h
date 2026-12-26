@@ -50,6 +50,10 @@
 #if !defined(NO_FORK_UPKEEP) && !defined(NO_FORK_FILTER)
   #define FORK_FILTER 1
 #endif
+// How busy the channel is: retx.stretch and the filter's `reserve=` both read it.
+#if defined(FORK_RETX) || defined(FORK_FILTER)
+  #define FORK_LOAD 1
+#endif
 
 class MyMesh;
 #ifdef WITH_MQTT_BRIDGE
@@ -88,8 +92,10 @@ class Fork {
   bool filterDropsForward(const mesh::Packet* packet);
   bool handleFilterCommand(char* command, char* reply);
 #endif
+#ifdef FORK_LOAD
+  UpkeepLoad _load = {};                       // the channel's busy share (retx.stretch, reserve=)
+#endif
 #ifdef FORK_RETX
-  UpkeepLoad _load = {};                       // the channel's busy share (retx.stretch)
   UpkeepPending _pending = {};                 // copies heard of floods held to retransmit (retx.dups)
 #endif
   GpsClockRun _gps_clock = {};                 // the clock from the GPS at a start without the time
@@ -379,11 +385,14 @@ public:
 #endif
   // Every packet heard, before Mesh reads it, and the flood retransmit delay upstream drew:
   // retransmit suppression and contention (helpers/UpkeepLogic.h, retx.*).
-#ifdef FORK_RETX
+#ifdef FORK_LOAD
   void onHeard(const mesh::Packet* pkt);
-  uint32_t stretchDelay(uint32_t delay_ms);
 #else
   void onHeard(const mesh::Packet*) { }
+#endif
+#ifdef FORK_RETX
+  uint32_t stretchDelay(uint32_t delay_ms);
+#else
   uint32_t stretchDelay(uint32_t delay_ms) { return delay_ms; }
 #endif
   // Every advert heard, its signature checked (MyMesh::onAdvertRecv): the owner's mesh clock.
