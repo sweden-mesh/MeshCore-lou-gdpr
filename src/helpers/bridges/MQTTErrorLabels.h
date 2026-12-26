@@ -138,7 +138,7 @@ static inline bool refusalSuspectsClock(bool slot_jwt, uint8_t connack_code,
 static inline const char* disconnectedSlotState(bool waits_for_clock, bool clock_suspect,
                                                 bool breaker_tripped) {
   if (waits_for_clock) return "no clock";
-  if (clock_suspect) return "refused: clock?";
+  if (clock_suspect) return "clock?";
   return breaker_tripped ? "fail" : "disc";
 }
 

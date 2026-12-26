@@ -1,6 +1,7 @@
 #include "helpers/bridges/MQTTErrorLabels.h"
 
 #include <gtest/gtest.h>
+#include <string>
 
 #include <string.h>
 
@@ -93,18 +94,28 @@ TEST(ClockLabels, TheStatusStateNamesTheClock) {
   EXPECT_TRUE(labelIs(disconnectedSlotState(false, false, false), "disc"));
   EXPECT_TRUE(labelIs(disconnectedSlotState(false, false, true), "fail"));
   // The clock outranks the breaker: "fail" would hide the one thing to mend.
-  EXPECT_TRUE(labelIs(disconnectedSlotState(false, true, false), "refused: clock?"));
-  EXPECT_TRUE(labelIs(disconnectedSlotState(false, true, true), "refused: clock?"));
+  EXPECT_TRUE(labelIs(disconnectedSlotState(false, true, false), "clock?"));
+  EXPECT_TRUE(labelIs(disconnectedSlotState(false, true, true), "clock?"));
   // Held back before any login was tried.
   EXPECT_TRUE(labelIs(disconnectedSlotState(true, false, false), "no clock"));
   EXPECT_TRUE(labelIs(disconnectedSlotState(true, true, true), "no clock"));
 }
 
+TEST(ClockLabels, FiveSlotsWithLongNamesFitTheStatusReply) {
+  std::string reply = "> msgs: on";
+  for (int i = 1; i <= 5; i++) {
+    reply += ", " + std::to_string(i) + ": analyzer-us (";
+    reply += disconnectedSlotState(i & 1, true, false);
+    reply += ")";
+  }
+  EXPECT_LE((reply + ", q:50").size(), 159u);
+}
+
 TEST(ClockLabels, TheLabelsFitTheirReplies) {
-  // `get mqtt.status` holds six slots in 160 bytes; the stats JSON prints the state bare.
+  // The stats JSON prints the state bare.
   for (int i = 0; i < 8; i++) {
     const char* st = disconnectedSlotState(i & 1, i & 2, i & 4);
-    EXPECT_LE(strlen(st), 15u);
+    EXPECT_LE(strlen(st), 8u);
     EXPECT_EQ(nullptr, strpbrk(st, "\"\\"));
   }
   // The diag line: state, counters, the refusal and this, with room for the age.

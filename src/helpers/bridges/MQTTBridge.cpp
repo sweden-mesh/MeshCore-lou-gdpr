@@ -304,6 +304,11 @@ bool MQTTBridge::slotWaitsForClock(int index) const {
       slotSignsInWithJwt(slot.preset, slot.audience), _clock_trust);
 }
 
+// Before the first NTP pass nobody has looked at the clock, and the network is what is missing.
+bool MQTTBridge::slotShowsNoClock(int index) const {
+  return _ntp_synced && slotWaitsForClock(index);
+}
+
 bool MQTTBridge::slotRefusalSuspectsClock(int index) const {
   const MQTTSlot& slot = _slots[index];
   return MQTTErrorLabels::refusalSuspectsClock(
@@ -356,7 +361,7 @@ void MQTTBridge::formatMqttStatusReply(char* buf, size_t bufsize, const MQTTPref
     } else {
       name = slot.preset ? slot.preset->name : "custom";
       state = MQTTErrorLabels::disconnectedSlotState(
-          b->slotWaitsForClock(i), b->slotRefusalSuspectsClock(i),
+          b->slotShowsNoClock(i), b->slotRefusalSuspectsClock(i),
           slot.circuit_breaker_tripped);
     }
     replyAppendf(buf, bufsize, &pos, ", %d: %s (%s)", i + 1, name, state);
@@ -546,7 +551,7 @@ bool MQTTBridge::getSlotStatusSnapshot(int slot_index, SlotStatusSnapshot* out) 
       out->state = "ok";
     } else {
       out->state = MQTTErrorLabels::disconnectedSlotState(
-          b->slotWaitsForClock(slot_index), b->slotRefusalSuspectsClock(slot_index),
+          b->slotShowsNoClock(slot_index), b->slotRefusalSuspectsClock(slot_index),
           slot.circuit_breaker_tripped);
     }
   }
@@ -721,7 +726,7 @@ void MQTTBridge::formatSlotDiagReply(char* buf, size_t bufsize, int slot_index) 
     // out of service for the rest of the boot and its resources are retained
     // on purpose.
     state = "quarantined";
-  } else if (b->slotWaitsForClock(slot_index)) {
+  } else if (b->slotShowsNoClock(slot_index)) {
     // A JWT slot is not set up on a clock nobody set, so it has no client and no error.
     state = "no clock";
   } else if (!slot.client) {
@@ -803,7 +808,7 @@ void MQTTBridge::formatSlotDiagReply(char* buf, size_t bufsize, int slot_index) 
     } else {
       replyAppendf(buf, bufsize, &pos, ", %luh ago", ago_sec / 3600);
     }
-  } else if (b->slotWaitsForClock(slot_index)) {
+  } else if (b->slotShowsNoClock(slot_index)) {
     replyAppendf(buf, bufsize, &pos, ", %s", MQTTErrorLabels::kDiagClockNotSet);
   } else if (!slot.connected) {
     replyAppendf(buf, bufsize, &pos, ", no error info");
@@ -1708,9 +1713,9 @@ void MQTTBridge::mqttTaskLoop() {
     network_was_connected = network_connected;
     if (_ntp_sync_pending && network_connected) {
       _ntp_sync_pending = false;
-      last_ntp_attempt = now;
       ntp_retries = 0;  // a network that just came up may reach a server the last one did not
       syncTimeWithNTP();
+      last_ntp_attempt = millis();
     }
 
     // Retry NTP until a server has answered, after 30 s at first and thinning out to every
@@ -1718,12 +1723,12 @@ void MQTTBridge::mqttTaskLoop() {
     // does not end the asking: it may be wrong, and only a server can say.
     if (NetworkPolicy::ntpRetryDue(
             MQTTConnectionPolicy::clockVerified(_clock_trust), network_connected,
-            (uint32_t)now, (uint32_t)last_ntp_attempt, ntp_retries)) {
-      last_ntp_attempt = now;
+            (uint32_t)millis(), (uint32_t)last_ntp_attempt, ntp_retries)) {
       ntp_retries = NetworkPolicy::ntpRetriesAfterRetry(ntp_retries);
       syncTimeWithNTP(/*force=*/false, /*primary_only=*/false,
                       NetworkPolicy::ntpRetryAttemptsPerServer(
                           MQTTConnectionPolicy::jwtClockAvailable(_clock_trust)));
+      last_ntp_attempt = millis();
     }
 
     // A refused login asks for a time sync, at most one per backoff step of a slot's
@@ -1754,10 +1759,10 @@ void MQTTBridge::mqttTaskLoop() {
     if (refusal_resync && network_connected) {
       refusal_resync_ever = true;
       last_refusal_resync = now;
-      last_ntp_attempt = now;
       // Every server, once each, as the hourly refresh does. A corrected clock mends the
       // tokens in syncTimeWithNTP(); the refusal already made the slot mint a new one.
       syncTimeWithNTP(/*force=*/true, /*primary_only=*/false, /*attempts_per_server=*/1);
+      last_ntp_attempt = millis();
     }
 
     // The clock was set by hand (`time <epoch>`, `clock sync`), on the loop task. That is
@@ -1885,7 +1890,9 @@ void MQTTBridge::mqttTaskLoop() {
     // Periodic NTP refresh (every hour): a validated probe, one attempt per
     // server. Blocks this task for about one probe timeout per server that does
     // not answer (see refreshNTP()).
-    if (_network->isConnected() && now - _last_ntp_sync > 3600000) {
+    // millis(), not `now`: a sync earlier in this pass has stamped a later time, and the
+    // unsigned difference would wrap and ask every server again at once.
+    if (_network->isConnected() && millis() - _last_ntp_sync > 3600000) {
       refreshNTP();
     }
 
@@ -2297,6 +2304,36 @@ bool MQTTBridge::canActivateSlot(int index) const {
   // to base on live resources instead of on initial_connect_done, which
   // teardown clears.
   return activatedSlotCountExcluding(index) < _max_active_slots;
+}
+
+// A lower slot that waits for a clock, or for its turn when the clock has just come, keeps
+// its position: taken by this one, it would be capped off for the rest of the boot.
+bool MQTTBridge::positionReservedFrom(int index) const {
+  int waiting = 0;
+  for (int i = 0; i < index; i++) {
+    const MQTTSlot& s = _slots[i];
+    // Still holding its client's resources, it is counted among the active ones already.
+    const bool counted = s.initial_connect_done || (s.client != nullptr &&
+        (clientStateIsLive(s.client_state) || s.client_state == ClientState::Quarantined));
+    if (MQTTConnectionPolicy::keepsPosition(s.enabled && isSlotReady(i), counted,
+                                            slotWaitsForClock(i),
+                                            s.last_reconnect_attempt != 0)) {
+      waiting++;
+    }
+  }
+  return !MQTTConnectionPolicy::positionLeft(activatedSlotCountExcluding(index), waiting,
+                                             _max_active_slots);
+}
+
+// For a reconfigure. The slot stays enabled, and maintainSlotConnections() starts it if there is
+// room later. The reconfigure kept its client alive, which would hold the very position it may
+// not have.
+bool MQTTBridge::heldBackForLowerSlot(int index) {
+  if (!positionReservedFrom(index)) return false;
+  if (_slots[index].client != nullptr && clientStateIsLive(_slots[index].client_state)) {
+    stopSlotClient(index);
+  }
+  return true;
 }
 
 // Returns true only when the slot reached connect(). A false result leaves the slot
@@ -3095,6 +3132,7 @@ void MQTTBridge::maintainSlotConnections() {
         continue;
       }
       if (!canActivateSlot(i)) continue;
+      if (positionReservedFrom(i)) continue;
 
       // A first setup may follow another first setup once that one's handshake is over.
       const int armer = _guard_armed_by_slot;
@@ -3163,12 +3201,14 @@ void MQTTBridge::maintainSlotConnection(int index, unsigned long now_millis, uns
   // (worst case the 300 s rung / breaker probes) instead of
   // hammering full TLS handshakes at the 10 s rung — see the onConnect
   // handler in ensureSlotClient() for why this doesn't happen on CONNACK.
+  // Read before the clock: the event task may stamp a later time than this pass began with.
+  const uint32_t connected_at = static_cast<uint32_t>(slot.connected_at_ms);
+  const uint32_t stable_now = static_cast<uint32_t>(millis());
   if (slot.connected &&
       (slot.reconnect_backoff != 0 || slot.max_backoff_failures != 0) &&
-      MQTTConnectionPolicy::stableConnection(static_cast<uint32_t>(now_millis),
-                                             static_cast<uint32_t>(slot.connected_at_ms))) {
+      MQTTConnectionPolicy::stableConnection(stable_now, connected_at)) {
     MQTT_DEBUG_PRINTLN("MQTT%d stable for %lus - clearing reconnect backoff (was level %d)",
-        index + 1, (now_millis - slot.connected_at_ms) / 1000UL, slot.reconnect_backoff);
+        index + 1, (unsigned long)(stable_now - connected_at) / 1000UL, slot.reconnect_backoff);
     slot.reconnect_backoff = 0;
     slot.max_backoff_failures = 0;
   }
@@ -4136,6 +4176,7 @@ bool MQTTBridge::applySlotPreset(int slot_index, const char* preset_name) {
         slot.enabled = false;
         return false;
       }
+      if (heldBackForLowerSlot(slot_index)) return false;
       return setupSlot(slot_index);
     }
     return false;
@@ -4164,6 +4205,7 @@ bool MQTTBridge::applySlotPreset(int slot_index, const char* preset_name) {
         slot.enabled = false;
         return false;
       }
+      if (heldBackForLowerSlot(slot_index)) return false;
       return setupSlot(slot_index);
     }
   }

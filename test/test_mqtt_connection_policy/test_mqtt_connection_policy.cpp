@@ -667,6 +667,33 @@ TEST(ClockTrust, APasswordSlotNeedsNoClock) {
   EXPECT_TRUE(Policy::slotMayStart(true, ClockTrust::Verified));
 }
 
+TEST(ClockTrust, WhichLowerSlotsKeepTheirPosition) {
+  using MQTTConnectionPolicy::keepsPosition;
+  EXPECT_TRUE(keepsPosition(true, false, true, false));
+  // Reconfigured after an earlier try, and held back now.
+  EXPECT_TRUE(keepsPosition(true, false, true, true));
+  // The clock has just come, and the slot has not had its turn yet.
+  EXPECT_TRUE(keepsPosition(true, false, false, false));
+  EXPECT_FALSE(keepsPosition(true, false, false, true));
+  // Counted among the active ones already, or never going to start.
+  EXPECT_FALSE(keepsPosition(true, true, true, false));
+  EXPECT_FALSE(keepsPosition(false, false, true, false));
+}
+
+TEST(ClockTrust, ASlotWaitingForAClockKeepsItsPosition) {
+  // Two positions, a JWT slot first and two password slots after it.
+  EXPECT_TRUE(MQTTConnectionPolicy::positionLeft(0, 1, 2));
+  EXPECT_FALSE(MQTTConnectionPolicy::positionLeft(1, 1, 2));
+  // Two JWT slots first, and no clock may ever come: a password slot still gets one.
+  EXPECT_TRUE(MQTTConnectionPolicy::positionLeft(0, 2, 2));
+  EXPECT_FALSE(MQTTConnectionPolicy::positionLeft(1, 2, 2));
+  EXPECT_TRUE(MQTTConnectionPolicy::positionLeft(0, 5, 5));
+  // The clock is there, or the board has room for all.
+  EXPECT_TRUE(MQTTConnectionPolicy::positionLeft(1, 0, 2));
+  EXPECT_FALSE(MQTTConnectionPolicy::positionLeft(2, 0, 2));
+  EXPECT_TRUE(MQTTConnectionPolicy::positionLeft(1, 1, 5));
+}
+
 TEST(ClockTrust, OnlyAServersAnswerVerifies) {
   EXPECT_FALSE(Policy::clockVerified(ClockTrust::NeverSet));
   EXPECT_FALSE(Policy::clockVerified(ClockTrust::Unverified));

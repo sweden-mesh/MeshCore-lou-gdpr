@@ -1209,13 +1209,15 @@ function pollStats(){
     push(st.hist.heap,kb);push(st.hist.noise,s.noise);
     spark($("#spark-heap"),st.hist.heap);spark($("#spark-noise"),st.hist.noise);
     var sl=s.slots||[];
+    // The state is text for a person; the colours know only the short ones.
+    var slotClass=function(s){return s==="no clock"?"wait":s==="clock?"?"fail":s;};
     $("#stat-slots").innerHTML=sl.length?sl.map(function(x){
       // "filt" is sent only when the slot is not on the all-types default. A
       // healthy slot that has stopped publishing is otherwise indistinguishable
       // from an idle one.
       var f=(x.filt==null)?"":'<div class="kv"><i></i><b style="font-weight:400;color:var(--mut)">filter: '
         +esc(x.filt===0?"none (nothing uploaded)":filterText(x.filt))+'</b></div>';
-      return'<div class="kv"><i>Slot '+x.n+" · "+esc(x.name)+'</i><b><span class="pill '+esc(x.state)+'">'+esc(x.state)+'</span> '+x.ok+' ok / '+x.err+' err</b></div>'+f;
+      return'<div class="kv"><i>Slot '+x.n+" · "+esc(x.name)+'</i><b><span class="pill '+esc(slotClass(x.state))+'">'+esc(x.state)+'</span> '+x.ok+' ok / '+x.err+' err</b></div>'+f;
     }).join(""):"No servers configured.";
   }).catch(function(){}).then(function(){
     // Runs whether the poll resolved or rejected: clear the guard, then schedule
