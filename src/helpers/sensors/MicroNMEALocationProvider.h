@@ -69,8 +69,16 @@ class MicroNMEALocationProvider : public LocationProvider {
     unsigned long _gsa_ms = 0;
 
     LastFix _newestFix;             // lou: also the 2D fixes _lastFix leaves out
-    Nav _nav;                       // lou: the rest of what came with it (its own `fix` is not used)
-    unsigned long _motionMs = 0;    // acquiredAt of the fix that came with speed and course
+#ifndef GPS_NO_NAV
+    // lou: what the sentences of one GPS second said, and of the second before it. Nothing goes from
+    // one second to the next but the height, which has its own age.
+    struct NavSecond {
+        Nav nav;
+        char time[12] = "";         // hhmmss.ss as the receiver wrote it
+        bool gga = false, rmc = false;
+    };
+    NavSecond _nav, _navBefore;
+#endif
 
     // The n:th field of a sentence the parser has taken, or NULL when it is empty. The parser reads an
     // empty field as 0, which is a height and a speed of its own.
@@ -82,24 +90,46 @@ class MicroNMEALocationProvider : public LocationProvider {
         return s == NULL || *s == ',' ? NULL : s;
     }
 
-    // Height and precision come in GGA, speed and course in RMC.
+#ifndef GPS_NO_NAV
+    // Satellites, precision and height come in GGA; speed, course and the date in RMC.
     void saveNav(bool gga) {
         const char* s = nmea.getSentence();
-        _nav.epoch = currentEpoch();
+        char time[sizeof(_nav.time)] = "";
+        if (const char* at = field(s, 1)) {
+            size_t n = strcspn(at, ",*");
+            if (n >= sizeof(time)) n = sizeof(time) - 1;
+            memcpy(time, at, n);
+            time[n] = 0;
+        }
+        if (time[0] == 0 || strcmp(time, _nav.time) != 0 || (uint32_t)(millis() - _nav.nav.fix.acquiredAt) > 1000) {
+            _navBefore = _nav;
+            _nav = NavSecond();
+            strcpy(_nav.time, time);
+            _nav.nav.altitude = _navBefore.nav.altitude;
+            _nav.nav.altitudeAt = _navBefore.nav.altitudeAt;
+            _nav.nav.hasAltitude = _navBefore.nav.hasAltitude;
+        }
+        Nav& nav = _nav.nav;
+        nav.fix = _newestFix;
         if (gga) {
-            _nav.hdop = field(s, 8) != NULL ? nmea.getHDOP() : 255;
+            _nav.gga = true;
+            nav.satellites = nmea.getNumSatellites();
+            nav.hdop = field(s, 8) != NULL ? nmea.getHDOP() : 255;
             long altitude;
             if (field(s, 9) != NULL && nmea.getAltitude(altitude)) {
-                _nav.altitude = altitude;
-                _nav.altitudeAt = millis();
-                _nav.hasAltitude = true;
+                nav.altitude = altitude;
+                nav.altitudeAt = nav.fix.acquiredAt;
+                nav.hasAltitude = true;
             }
         } else {
-            _nav.speed = field(s, 7) != NULL ? nmea.getSpeed() : -1;
-            _nav.course = field(s, 8) != NULL ? nmea.getCourse() : -1;
-            _motionMs = _newestFix.acquiredAt;   // not millis(): a later one would read as weeks old
+            _nav.rmc = true;
+            // GGA has no date: just after midnight the one the parser holds is yesterday's
+            nav.epoch = time[0] != 0 && field(s, 9) != NULL ? currentEpoch() : 0;
+            nav.speed = field(s, 7) != NULL ? nmea.getSpeed() : -1;
+            nav.course = field(s, 8) != NULL ? nmea.getCourse() : -1;
         }
     }
+#endif
 
     static bool isGsa(const char* id) {   // GPGSA, GNGSA, BDGSA, ...
         const size_t n = strlen(id);
@@ -280,18 +310,25 @@ public:
 
     LastFix getNewestFix() const override { return _newestFix; }
 
+#ifndef GPS_NO_NAV
     bool getNav(Nav& nav) const override {
-        nav = _nav;
-        nav.fix = _newestFix;
-        // a receiver that no longer says its speed: the last one is not this fix's
-        if ((uint32_t)(nav.fix.acquiredAt - _motionMs) > 2000) nav.speed = nav.course = -1;
+        // until the other sentence of this second is here, or a second has passed without it
+        const bool whole = (_nav.gga && _nav.rmc) || (uint32_t)(millis() - _nav.nav.fix.acquiredAt) >= 1000;
+        nav = whole || !_navBefore.nav.fix.valid ? _nav.nav : _navBefore.nav;
         return nav.fix.valid;
     }
+#endif
 
     void setGpsPeriod(uint32_t seconds) override {
         _gpsPeriodSeconds = seconds;
         _nextAcquisition = millis();
         _acquiringPeriodically = false;
+        // 0 is "always on": a GPS asleep between two looks has no next one to wait for. One that
+        // runs for a single fix goes off after it.
+        if (seconds == 0 && _gpsOn && _onceDeadline == 0 && !_driver->isActive()) {
+            begin();
+            reset();
+        }
     }
 
     uint32_t getGpsPeriod() const override {
@@ -482,7 +519,9 @@ public:
                             continue;
                         }
                         if (!saveFix()) continue;  // incoherent snapshot
+#ifndef GPS_NO_NAV
                         saveNav(strcmp(messageId, "GGA") == 0);
+#endif
                         if (_firstFixInWindow == 0) {
                             _firstFixInWindow = millis();
                             fixStatsFix((uint32_t)(_firstFixInWindow - _acquisitionStarted));

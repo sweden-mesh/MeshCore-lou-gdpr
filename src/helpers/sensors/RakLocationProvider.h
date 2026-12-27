@@ -73,10 +73,12 @@ public:
         return _useI2c ? _lastFix : _nmea.getNewestFix();
     }
 
+#ifndef GPS_NO_NAV
     // The RAK12500 gives its height above the ellipsoid, some 30 m off the sea's here: left out.
     bool getNav(Nav& nav) const override {
         return _useI2c ? LocationProvider::getNav(nav) : _nmea.getNav(nav);
     }
+#endif
 
     long getTimestamp() override {
         return _useI2c ? _lastFix.timestamp : _nmea.getTimestamp();
@@ -228,6 +230,7 @@ public:
         _gpsPeriodSeconds = seconds;
         _nextAcquisition = millis();
         if (!_useI2c) _nmea.setGpsPeriod(seconds);
+        else if (seconds == 0 && _gpsOn && !_driver.isActive()) LocationProvider::setGpsOn(true);   // always on: it has no next look
     }
 
     uint32_t getGpsPeriod() const override {

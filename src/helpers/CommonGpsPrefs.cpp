@@ -87,20 +87,23 @@ static void formatTenths(char* buf, size_t size, bool known, long tenths) {
   }
 }
 
+#ifndef GPS_NO_NAV
 // `gps nav`: everything the receiver said with its newest fix, one name and value each, for a program
 // that asks once a second. At most 137 characters.
 static void formatNav(char* reply, size_t size, const LocationProvider::Nav& nav, uint32_t now) {
-  char alt[16], alt_age[16], kmh[16], course[16], hdop[16], age[16];
+  char alt[16], alt_age[16], kmh[16], course[16], hdop[16], age[16], sats[8] = "-";
+  if (nav.satellites >= 0) snprintf(sats, sizeof(sats), "%ld", nav.satellites);
   formatTenths(alt, sizeof(alt), nav.hasAltitude, nav.altitude / 100);
   formatTenths(alt_age, sizeof(alt_age), nav.hasAltitude, (long)((uint32_t)(now - nav.altitudeAt) / 100));
   formatTenths(kmh, sizeof(kmh), nav.speed >= 0, (long)((int64_t)nav.speed * 1852 / 100000));
   formatTenths(course, sizeof(course), nav.course >= 0, nav.course / 100);
   formatTenths(hdop, sizeof(hdop), nav.hdop != 255, nav.hdop);
   formatTenths(age, sizeof(age), true, (long)((uint32_t)(now - nav.fix.acquiredAt) / 100));
-  snprintf(reply, size, "> t=%lu pos=%.6f,%.6f alt=%s alt_age=%s kmh=%s course=%s sats=%ld hdop=%s fix=%s age=%s",
+  snprintf(reply, size, "> t=%lu pos=%.6f,%.6f alt=%s alt_age=%s kmh=%s course=%s sats=%s hdop=%s fix=%s age=%s",
            (unsigned long)nav.epoch, nav.fix.latitude / 1e6, nav.fix.longitude / 1e6, alt, alt_age, kmh, course,
-           nav.fix.satellites, hdop, nav.fix.fixMode == 3 ? "3D" : nav.fix.fixMode == 2 ? "2D" : "-", age);
+           sats, hdop, nav.fix.fixMode == 3 ? "3D" : nav.fix.fixMode == 2 ? "2D" : "-", age);
 }
+#endif
 
 bool CommonGpsPrefs::handleCommand(const char* command, SensorManager& sensors, char* reply) {
   if (strcmp(command, "gps") == 0) {
@@ -168,6 +171,7 @@ bool CommonGpsPrefs::handleCommand(const char* command, SensorManager& sensors, 
     }
     return true;
   }
+#ifndef GPS_NO_NAV
   if (strcmp(command, "gps nav") == 0) {
     LocationProvider* location = sensors.getLocationProvider();
     LocationProvider::Nav nav;
@@ -180,6 +184,7 @@ bool CommonGpsPrefs::handleCommand(const char* command, SensorManager& sensors, 
     }
     return true;
   }
+#endif
   if (memcmp(command, "gps once", 8) == 0) {    // before "gps on"
     LocationProvider* location = sensors.getLocationProvider();
 

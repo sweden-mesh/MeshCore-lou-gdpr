@@ -197,14 +197,16 @@ Radio parameters are common to all roles and handled by `CommonRadioPrefs`.
 - `gps nav`
 
 **Output:** `> t=1798113600 pos=57.123456,14.654321 alt=210.4 alt_age=0.0 kmh=18.5 course=271.5 sats=9 hdop=1.2 fix=3D age=0.4`
-- `t`: GPS time of the fix, in seconds since 1970 (0 = the date is not known yet).
+- `t`: GPS time of the fix, in seconds since 1970 (0 = the receiver did not say the date).
 - `pos`: latitude and longitude. The newest fix, also a 2D one that `gps fix` leaves out in favour of a recent 3D fix.
 - `alt`, `alt_age`: metres above the sea, and how many seconds ago the receiver said it. In a 2D fix the height is not measured.
 - `kmh`, `course`: speed, and direction in degrees from north.
 - `sats`, `hdop`, `fix`: satellites, horizontal precision, `2D` or `3D`.
 - `age`: seconds since the fix.
-- `-`: the receiver did not say it.
+- `-`: the receiver did not say it in that second (`hdop`: or it is 25.5 or more).
 - `> No fix`, or `> No fix, gps off`: no valid fix since the node started.
+
+**Note:** Everything but the height is from one and the same second.
 
 **Note:** Only reads, nothing is sent. With a RAK12500 only `t`, `pos`, `sats` and `age` are given.
 
