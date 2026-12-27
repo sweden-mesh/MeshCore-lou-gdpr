@@ -17,8 +17,9 @@
 #define OUTPUT 1
 
 inline uint32_t g_ms = 0;
+inline uint32_t g_tick = 0;   // how much each look at the clock takes, 0 = the clock stands still in a round
 inline int g_pin[64] = {};
-inline unsigned long millis() { return g_ms; }
+inline unsigned long millis() { return g_ms += g_tick; }
 inline void delay(uint32_t ms) { g_ms += ms; }
 inline void yield() {}
 inline void pinMode(int, int) {}

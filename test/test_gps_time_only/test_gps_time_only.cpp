@@ -345,6 +345,132 @@ TEST_F(Bench, TheConsoleSaysOffAndWhyThePowerIsOnAndGivesNoPosition) {
   EXPECT_FALSE(prefs.on) << "the saved setting is untouched";
 }
 
+// `gps nav`: what the receiver said with its newest fix, and nothing it did not say.
+struct Nav : Bench {
+  Prefs prefs;
+  // One second of the receiver, the two sentences given whole.
+  void hear(const char* gga, const char* rmc, uint32_t ms = 1000) {
+    g_ms += ms;
+    if (gga) say(gga);
+    if (rmc) say(rmc);
+    sensors.loop();
+  }
+  std::string nav() {
+    char reply[160];
+    memset(reply, 'x', sizeof(reply));
+    EXPECT_TRUE(prefs.handleCommand("gps nav", sensors, reply));
+    return reply;
+  }
+};
+#define GGA "GPGGA,120000.00,5707.4074,N,01439.2593,E,1,09,1.2,210.4,M,35.0,M,,"
+#define RMC "GPRMC,120000.00,A,5707.4074,N,01439.2593,E,10.0,271.5,241226,,,A"
+
+TEST_F(Nav, EverythingTheReceiverSaidIsInOneLine) {
+  EXPECT_EQ("> No fix, gps off", nav());
+  gps.setGpsOn(true);
+  EXPECT_EQ("> No fix", nav());
+  say("GPGSA,A,3,01,02,03,04,05,06,07,08,09,,,,1.8,1.0,1.5");
+  hear(GGA, RMC);
+  EXPECT_EQ("> t=1798113600 pos=57.123456,14.654321 alt=210.4 alt_age=0.0 kmh=18.5 course=271.5 sats=9 hdop=1.2 fix=3D age=0.0", nav());
+  g_ms += 2300;
+  EXPECT_NE(std::string::npos, nav().find("alt_age=2.3 ")) << nav();
+  EXPECT_NE(std::string::npos, nav().find(" age=2.3")) << nav();
+  gps.setGpsOn(false);
+  EXPECT_NE(std::string::npos, nav().find(" age=2.3")) << "off, the last one is still told, with its age";
+  EXPECT_FALSE(prefs.on);
+}
+
+TEST_F(Nav, AnOldHeightSaysItsAgeAndIsNotTheNewFixs) {
+  gps.setGpsOn(true);
+  hear(GGA, RMC);
+  for (int i = 0; i < 40; i++) hear("GPGGA,120001.00,5707.4074,N,01439.2593,E,1,04,3.0,,M,,M,,", RMC);
+  const std::string line = nav();
+  EXPECT_NE(std::string::npos, line.find("alt=210.4 alt_age=40.0 ")) << line;
+  EXPECT_NE(std::string::npos, line.find("sats=4 hdop=3.0 fix=- age=0.0")) << line;
+}
+
+TEST_F(Nav, WhatWasNeverSaidIsALine) {
+  gps.setGpsOn(true);
+  // Standing still, many receivers leave the course out; this one leaves out all it may.
+  hear("GPGGA,120000.00,5707.4074,N,01439.2593,E,1,04,,,M,,M,,", "GPRMC,120000.00,A,5707.4074,N,01439.2593,E,,,241226,,,A");
+  EXPECT_NE(std::string::npos, nav().find(" alt=- alt_age=- kmh=- course=- sats=4 hdop=- fix=- ")) << nav();
+}
+
+TEST_F(Nav, StandingStillIsASpeedAndNorthIsACourse) {
+  gps.setGpsOn(true);
+  hear(GGA, "GPRMC,120000.00,A,5707.4074,N,01439.2593,E,0.0,0.0,241226,,,A");
+  EXPECT_NE(std::string::npos, nav().find(" kmh=0.0 course=0.0 ")) << nav();
+}
+
+TEST_F(Nav, ASpeedTheReceiverNoLongerSaysIsNotTold) {
+  gps.setGpsOn(true);
+  hear(GGA, RMC);
+  hear(GGA, nullptr);
+  hear(GGA, nullptr);
+  EXPECT_NE(std::string::npos, nav().find(" kmh=18.5 ")) << "a missed sentence or two";
+  hear(GGA, nullptr);
+  EXPECT_NE(std::string::npos, nav().find(" kmh=- course=- ")) << nav();
+}
+
+// On a radio the clock goes on between two lines of the same round.
+TEST_F(Nav, SpeedIsTheFixsOwnAlsoWhenTheClockTicksMeanwhile) {
+  gps.setGpsOn(true);
+  g_tick = 1;
+  hear(GGA, RMC);
+  const std::string line = nav();
+  g_tick = 0;
+  EXPECT_NE(std::string::npos, line.find(" kmh=18.5 course=271.5 ")) << line;
+}
+
+TEST_F(Nav, ItIsTheNewest2DFixAndNotTheKept3DOne) {
+  gps.setGpsOn(true);
+  say("GPGSA,A,3,01,02,03,04,05,06,07,08,09,,,,1.8,1.0,1.5");
+  hear(GGA, RMC);
+  for (int i = 0; i < 5; i++) {
+    say("GPGSA,A,2,01,02,03,,,,,,,,,,3.8,3.0,2.5");
+    hear("GPGGA,120005.00,5708.4074,N,01439.2593,E,1,03,3.0,210.4,M,35.0,M,,", "GPRMC,120005.00,A,5708.4074,N,01439.2593,E,10.0,271.5,241226,,,A");
+  }
+  EXPECT_NE(std::string::npos, nav().find("t=1798113605 pos=57.140123,14.654321 ")) << nav();
+  EXPECT_NE(std::string::npos, nav().find(" fix=2D age=0.0")) << nav();
+  EXPECT_NEAR(57123456, gps.getLastFix().latitude, 100) << "the map still has the better one";
+}
+
+TEST_F(Nav, BrokenSentencesChangeNothing) {
+  gps.setGpsOn(true);
+  hear(GGA, RMC);
+  const std::string before = nav();
+  const std::string wrong = "$GPGGA,120001.00,5807.4074,N,01439.2593,E,1,09,1.2,999.0,M,35.0,M,,*00\r\n";   // a wrong checksum
+  for (char c : wrong) Serial1.in.push_back(c);
+  say("GPGGA,120001.00,5807");                               // cut off
+  say("GPRMC,120001.00,V,5807.4074,N,01439.2593,E,99.0,99.0,241226,,,N");   // says itself that it has no fix
+  sensors.loop();
+  EXPECT_EQ(before, nav());
+}
+
+TEST_F(Nav, WithoutADateTheTimeIsNotAnOldOne) {
+  gps.setGpsOn(true);
+  hear(GGA, RMC);
+  gps.setGpsOn(false);
+  gps.setGpsOn(true);
+  hear(GGA, nullptr);
+  EXPECT_EQ(0u, nav().find("> t=0 pos=57.123456")) << nav();
+}
+
+TEST_F(Nav, ForTheClockAloneNothingIsTold) {
+  ASSERT_TRUE(gps.startForTime());
+  for (int i = 0; i < 10; i++) tick(true);
+  EXPECT_EQ("> No fix, gps off", nav());
+}
+
+TEST_F(Nav, TheLongestLineFits) {
+  gps.setGpsOn(true);
+  say("GPGSA,A,3,01,02,03,04,05,06,07,08,09,,,,1.8,1.0,1.5");
+  hear("GPGGA,235959.00,8959.9999,S,17959.9999,W,1,99,25.0,-99999.9,M,35.0,M,,", "GPRMC,235959.00,A,8959.9999,S,17959.9999,W,53995.6,359.9,311299,,,A");
+  g_ms += 0xFFFFFFFFUL - 1000;
+  EXPECT_NE(std::string::npos, nav().find(" alt=-99999.9 alt_age=4294966.2 kmh=99999.8 course=359.9 sats=99 hdop=25.0 fix=3D age=4294966.2")) << nav();
+  EXPECT_LE(nav().size(), 156u) << "with the three characters an app may put before a question";
+}
+
 // The RAK provider chooses between a u-blox on I2C and a serial receiver.
 struct Rak : ::testing::Test {
   Clock clock;

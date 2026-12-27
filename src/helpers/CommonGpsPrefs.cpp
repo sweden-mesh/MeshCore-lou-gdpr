@@ -78,6 +78,30 @@ static bool parseDuration(const char* text, uint32_t& seconds) {
   return true;
 }
 
+// A number in tenths as "12.3", or "-" when the receiver did not say it.
+static void formatTenths(char* buf, size_t size, bool known, long tenths) {
+  if (known) {
+    snprintf(buf, size, "%s%ld.%ld", tenths < 0 ? "-" : "", labs(tenths) / 10, labs(tenths) % 10);
+  } else {
+    strcpy(buf, "-");
+  }
+}
+
+// `gps nav`: everything the receiver said with its newest fix, one name and value each, for a program
+// that asks once a second. At most 137 characters.
+static void formatNav(char* reply, size_t size, const LocationProvider::Nav& nav, uint32_t now) {
+  char alt[16], alt_age[16], kmh[16], course[16], hdop[16], age[16];
+  formatTenths(alt, sizeof(alt), nav.hasAltitude, nav.altitude / 100);
+  formatTenths(alt_age, sizeof(alt_age), nav.hasAltitude, (long)((uint32_t)(now - nav.altitudeAt) / 100));
+  formatTenths(kmh, sizeof(kmh), nav.speed >= 0, (long)((int64_t)nav.speed * 1852 / 100000));
+  formatTenths(course, sizeof(course), nav.course >= 0, nav.course / 100);
+  formatTenths(hdop, sizeof(hdop), nav.hdop != 255, nav.hdop);
+  formatTenths(age, sizeof(age), true, (long)((uint32_t)(now - nav.fix.acquiredAt) / 100));
+  snprintf(reply, size, "> t=%lu pos=%.6f,%.6f alt=%s alt_age=%s kmh=%s course=%s sats=%ld hdop=%s fix=%s age=%s",
+           (unsigned long)nav.epoch, nav.fix.latitude / 1e6, nav.fix.longitude / 1e6, alt, alt_age, kmh, course,
+           nav.fix.satellites, hdop, nav.fix.fixMode == 3 ? "3D" : nav.fix.fixMode == 2 ? "2D" : "-", age);
+}
+
 bool CommonGpsPrefs::handleCommand(const char* command, SensorManager& sensors, char* reply) {
   if (strcmp(command, "gps") == 0) {
     LocationProvider* location = sensors.getLocationProvider();
@@ -141,6 +165,18 @@ bool CommonGpsPrefs::handleCommand(const char* command, SensorManager& sensors, 
         formatDuration(age, sizeof(age), location->getLastFixAge());
         snprintf(reply, 160, "> Fix %s ago (%d sat)%s%s: %s", age, location->satellitesCount(),acq[0] ? ", " : "", acq, pos);
       }
+    }
+    return true;
+  }
+  if (strcmp(command, "gps nav") == 0) {
+    LocationProvider* location = sensors.getLocationProvider();
+    LocationProvider::Nav nav;
+    if (location == nullptr) {
+      strcpy(reply, "Error, gps provider not found");
+    } else if (!location->getNav(nav)) {
+      strcpy(reply, location->isGpsOn() ? "> No fix" : "> No fix, gps off");
+    } else {
+      formatNav(reply, 160, nav, millis());
     }
     return true;
   }

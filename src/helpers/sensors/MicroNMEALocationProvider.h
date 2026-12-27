@@ -68,6 +68,39 @@ class MicroNMEALocationProvider : public LocationProvider {
     uint8_t _gsa_fix_mode = 0;      // fix mode from the last GSA: 1 = none, 2 = 2D, 3 = 3D
     unsigned long _gsa_ms = 0;
 
+    LastFix _newestFix;             // lou: also the 2D fixes _lastFix leaves out
+    Nav _nav;                       // lou: the rest of what came with it (its own `fix` is not used)
+    unsigned long _motionMs = 0;    // acquiredAt of the fix that came with speed and course
+
+    // The n:th field of a sentence the parser has taken, or NULL when it is empty. The parser reads an
+    // empty field as 0, which is a height and a speed of its own.
+    static const char* field(const char* s, int n) {
+        for (; n > 0 && s != NULL; n--) {
+            s = strchr(s, ',');
+            if (s != NULL) s++;
+        }
+        return s == NULL || *s == ',' ? NULL : s;
+    }
+
+    // Height and precision come in GGA, speed and course in RMC.
+    void saveNav(bool gga) {
+        const char* s = nmea.getSentence();
+        _nav.epoch = currentEpoch();
+        if (gga) {
+            _nav.hdop = field(s, 8) != NULL ? nmea.getHDOP() : 255;
+            long altitude;
+            if (field(s, 9) != NULL && nmea.getAltitude(altitude)) {
+                _nav.altitude = altitude;
+                _nav.altitudeAt = millis();
+                _nav.hasAltitude = true;
+            }
+        } else {
+            _nav.speed = field(s, 7) != NULL ? nmea.getSpeed() : -1;
+            _nav.course = field(s, 8) != NULL ? nmea.getCourse() : -1;
+            _motionMs = _newestFix.acquiredAt;   // not millis(): a later one would read as weeks old
+        }
+    }
+
     static bool isGsa(const char* id) {   // GPGSA, GNGSA, BDGSA, ...
         const size_t n = strlen(id);
         return n >= 3 && strcmp(id + n - 3, "GSA") == 0;
@@ -131,10 +164,6 @@ class MicroNMEALocationProvider : public LocationProvider {
                               nmea.getHDOP(), getTimestamp())) return false;
 #endif
         const uint8_t mode = currentFixMode();
-        // a 2D fix is valid but less precise: keep a recent 3D fix instead
-        if (mode == 2 && _lastFix.valid && _lastFix.fixMode == 3 &&
-            (uint32_t)(millis() - _lastFix.acquiredAt) < GPS_3D_FIX_PREFERRED_MS) return true;
-
         LastFix fix;
         fix.latitude = nmea.getLatitude();
         fix.longitude = nmea.getLongitude();
@@ -147,6 +176,10 @@ class MicroNMEALocationProvider : public LocationProvider {
         fix.acquiredAt = millis();
         fix.fixMode = mode;
         fix.valid = true;
+        _newestFix = fix;
+        // a 2D fix is valid but less precise: keep a recent 3D fix instead
+        if (mode == 2 && _lastFix.valid && _lastFix.fixMode == 3 &&
+            (uint32_t)(millis() - _lastFix.acquiredAt) < GPS_3D_FIX_PREFERRED_MS) return true;
         _lastFix = fix;
         return true;
     }
@@ -243,6 +276,16 @@ public:
 
     bool detect(uint32_t timeout_ms) override {
         return _driver->detect(timeout_ms);
+    }
+
+    LastFix getNewestFix() const override { return _newestFix; }
+
+    bool getNav(Nav& nav) const override {
+        nav = _nav;
+        nav.fix = _newestFix;
+        // a receiver that no longer says its speed: the last one is not this fix's
+        if ((uint32_t)(nav.fix.acquiredAt - _motionMs) > 2000) nav.speed = nav.course = -1;
+        return nav.fix.valid;
     }
 
     void setGpsPeriod(uint32_t seconds) override {
@@ -439,6 +482,7 @@ public:
                             continue;
                         }
                         if (!saveFix()) continue;  // incoherent snapshot
+                        saveNav(strcmp(messageId, "GGA") == 0);
                         if (_firstFixInWindow == 0) {
                             _firstFixInWindow = millis();
                             fixStatsFix((uint32_t)(_firstFixInWindow - _acquisitionStarted));

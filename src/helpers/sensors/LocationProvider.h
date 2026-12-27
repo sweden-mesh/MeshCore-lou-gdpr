@@ -21,6 +21,19 @@ public:
         uint8_t fixMode = 0;            // from GSA: 2 = 2D, 3 = 3D, 0 = unknown
     };
 
+    // lou: what the receiver said with its newest fix (`gps nav`). What it left out is marked so, never
+    // filled in from an earlier fix.
+    struct Nav {
+        LastFix fix;                    // the newest one; its altitude may be an earlier fix's, use the one below
+        uint32_t epoch = 0;             // GPS time of the fix, 0 = not said
+        long altitude = 0;              // mm above the sea
+        unsigned long altitudeAt = 0;   // millis() when the receiver said it
+        bool hasAltitude = false;
+        long speed = -1;                // thousandths of a knot, -1 = not said
+        long course = -1;               // thousandths of a degree, -1 = not said
+        uint8_t hdop = 255;             // tenths, 255 = not said
+    };
+
     struct FixStats {
         uint32_t lastTtffMs = 0; //time to first fix in ms
         uint32_t maxTtffMs = 0;
@@ -57,6 +70,15 @@ public:
     virtual bool isValid() = 0;                       // current fix is valid
     virtual bool hasValidFix() { return getLastFix().valid || isValid(); }  // a valid fix was obtained at some point
     virtual LastFix getLastFix() const { return _lastFix; }  // snapshot of the last valid fix
+    // lou: the newest fix, also a 2D one that getLastFix() leaves out in favour of a 3D fix minutes older
+    virtual LastFix getNewestFix() const { return getLastFix(); }
+    // lou: false when there has been no fix. A provider that knows only the place says just that.
+    virtual bool getNav(Nav& nav) const {
+        nav = Nav();
+        nav.fix = getNewestFix();
+        nav.epoch = nav.fix.timestamp > 0 ? (uint32_t)nav.fix.timestamp : 0;
+        return nav.fix.valid;
+    }
     virtual FixStats getFixStats() const { return _fixStats; }
     virtual long getTimestamp() = 0;
     virtual void sendSentence(const char * sentence);
