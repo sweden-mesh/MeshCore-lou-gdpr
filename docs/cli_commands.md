@@ -1225,7 +1225,7 @@ region save
 - `-`: the receiver did not say it in that second (`hdop`: or it is 25.5 or more).
 - `> No fix`, or `> No fix, gps off`: no valid fix since the node started.
 
-**Note:** Everything but the height is from one and the same second.
+**Note:** All but the height and `fix` is from one and the same second. The receiver says `fix` without a time; it can be up to 2 seconds older. A GPS that sleeps between looks (`gps period`) can go to sleep in the middle of a second, and the rest of that line is then `-`: measure with it always on.
 
 **Note:** Only reads, nothing is sent. With a RAK12500 only `t`, `pos`, `sats` and `age` are given.
 

@@ -323,12 +323,6 @@ public:
         _gpsPeriodSeconds = seconds;
         _nextAcquisition = millis();
         _acquiringPeriodically = false;
-        // 0 is "always on": a GPS asleep between two looks has no next one to wait for. One that
-        // runs for a single fix goes off after it.
-        if (seconds == 0 && _gpsOn && _onceDeadline == 0 && !_driver->isActive()) {
-            begin();
-            reset();
-        }
     }
 
     uint32_t getGpsPeriod() const override {

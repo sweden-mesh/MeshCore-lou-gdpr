@@ -345,40 +345,6 @@ TEST_F(Bench, TheConsoleSaysOffAndWhyThePowerIsOnAndGivesNoPosition) {
   EXPECT_FALSE(prefs.on) << "the saved setting is untouched";
 }
 
-struct SleepingGps : Bench {
-  void sleep() {
-    gps.setGpsPeriod(1800);
-    gps.setGpsOn(true);
-    for (int i = 0; i < 120 && gps.isActive(); i++) tick(true);
-    ASSERT_EQ(LOW, g_pin[POWER]) << "asleep after a good fix";
-  }
-};
-
-TEST_F(SleepingGps, APeriodOfNoughtWakesItForGood) {
-  sleep();
-  gps.setGpsPeriod(0);
-  for (int i = 0; i < 600; i++) tick(true);
-  EXPECT_EQ(HIGH, g_pin[POWER]);
-}
-
-TEST_F(SleepingGps, APeriodOfNoughtDoesNotKeepASingleFixRunning) {
-  gps.setGpsOn(false);
-  gps.setGpsPeriod(1800);
-  ASSERT_TRUE(gps.startOnce());
-  for (int i = 0; i < 300 && g_pin[POWER] == HIGH; i++) tick(true);
-  ASSERT_TRUE(gps.isGpsOn()) << "asleep, and the run not yet over";
-  gps.setGpsPeriod(0);
-  for (int i = 0; i < 600; i++) tick(true);
-  EXPECT_EQ(LOW, g_pin[POWER]);
-  EXPECT_FALSE(gps.isGpsOn());
-}
-
-TEST_F(SleepingGps, APeriodOfNoughtLeavesOneThatIsOffOff) {
-  gps.setGpsPeriod(0);
-  for (int i = 0; i < 60; i++) tick(true);
-  EXPECT_EQ(LOW, g_pin[POWER]);
-}
-
 // `gps nav`: what the receiver said in one second, and nothing it did not say.
 struct Nav : Bench {
   Prefs prefs;

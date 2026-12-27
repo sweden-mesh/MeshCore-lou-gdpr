@@ -230,7 +230,6 @@ public:
         _gpsPeriodSeconds = seconds;
         _nextAcquisition = millis();
         if (!_useI2c) _nmea.setGpsPeriod(seconds);
-        else if (seconds == 0 && _gpsOn && !_driver.isActive()) LocationProvider::setGpsOn(true);   // always on: it has no next look
     }
 
     uint32_t getGpsPeriod() const override {
