@@ -485,12 +485,9 @@ bool AutoReply::handleCommand(const char* iata, RegionMap& regions, const char* 
     } else {
       sprintf(scope, "request (%s not in table)", region());
     }
-    snprintf(reply, 160, "> %s, mode %s, private %s, direct %s, %d hops, scope %s, "
-                         "legacy %s%s: %s",
-             _enabled ? "on" : "off", autoReplyModeName(_mode), _private ? "on" : "off",
-             _direct_flood ? "flood" : "0-hop", _hops, scope,
-             autoReplyLegacyState(_legacy, iata != NULL),
-             _lanes[1].ready() && !_hint ? ", no hint" : "", where);
+    autoReplyLine(reply, 160, _enabled, _mode, _private, _direct_flood, _hops, _window_start,
+                  _window_end, _slots, scope, autoReplyLegacyState(_legacy, iata != NULL),
+                  _lanes[1].ready() && !_hint, where);
     return true;
   }
 
