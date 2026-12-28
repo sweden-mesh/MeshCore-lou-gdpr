@@ -51,7 +51,7 @@ public:
 
   class Callbacks {
   public:
-    // Run one CLI command. Called from tick() only (loop task); reply is 160 bytes.
+    // Run one CLI command. Called from tick() only (loop task); reply holds 160 bytes, 164 when cmd may have a prefix like `01|`.
     virtual void execCommand(char* cmd, char* reply) = 0;
     virtual void rebootNow() = 0;
     // Bracket a config batch so bridge restarts triggered by individual
