@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/TimeCame.h>
 #include <helpers/ForkText.h>
 #include <helpers/TxtDataHelpers.h>
 #include "target.h"
@@ -129,7 +130,7 @@ class HomeScreen : public UIScreen {
   int next_sensors_refresh = 0;
 
   void refresh_sensors() {
-    if (millis() > next_sensors_refresh) {
+    if (timeCame(millis(), next_sensors_refresh, SCREEN_AHEAD_MILLIS)) {
       sensors_lpp.reset();
       sensors_nb = 0;
       sensors_lpp.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
@@ -584,8 +585,8 @@ void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
 
 void UITask::userLedHandler() {
 #ifdef PIN_STATUS_LED
-  int cur_time = millis();
-  if (cur_time > next_led_change) {
+  uint32_t cur_time = millis();
+  if (timeCame(cur_time, next_led_change, SCREEN_AHEAD_MILLIS)) {
     if (led_state == 0) {
       led_state = 1;
       if (_msgcount > 0) {
@@ -695,7 +696,7 @@ void UITask::loop() {
   }
 #endif
 #if defined(BACKLIGHT_BTN)
-  if (millis() > next_backlight_btn_check) {
+  if (timeCame(millis(), next_backlight_btn_check, SCREEN_AHEAD_MILLIS)) {
     bool touch_state = digitalRead(PIN_BUTTON2);
 #if defined(DISP_BACKLIGHT)
     digitalWrite(DISP_BACKLIGHT, !touch_state);
@@ -739,7 +740,7 @@ void UITask::loop() {
         isBluetoothEnabled());
 
     bool status_dirty = _statusBar.needsRedraw();
-    bool content_dirty = (millis() >= _next_refresh && curr);
+    bool content_dirty = (timeCame(millis(), _next_refresh, SCREEN_AHEAD_MILLIS) && curr);
 
     if (status_dirty || content_dirty) {
       _display->startFrame();
@@ -752,7 +753,7 @@ void UITask::loop() {
         }
       }
 
-      if (millis() < _alert_expiry) {  // render alert popup
+      if (!timeCame(millis(), _alert_expiry, SCREEN_AHEAD_MILLIS)) {  // render alert popup
         _display->setTextSize(1);
         int y = _display->height() / 3;
         int p = _display->height() / 32;
@@ -776,7 +777,7 @@ void UITask::loop() {
       _auto_off = millis() + AUTO_OFF_MILLIS;
     }
 #endif
-    if (millis() > _auto_off) {
+    if (timeCame(millis(), _auto_off, AUTO_OFF_MILLIS)) {
       _display->turnOff();
     }
 #endif
@@ -787,7 +788,7 @@ void UITask::loop() {
 #endif
 
 #ifdef AUTO_SHUTDOWN_MILLIVOLTS
-  if (millis() > next_batt_chck) {
+  if (timeCame(millis(), next_batt_chck, 8000)) {
     _cached_batt_mv = getBattMilliVolts();
     if (_cached_batt_mv > 0 && _cached_batt_mv < AUTO_SHUTDOWN_MILLIVOLTS) {
       if(!board.isExternalPowered()) {
@@ -806,7 +807,7 @@ void UITask::loop() {
     next_batt_chck = millis() + 8000;
   }
 #else
-  if (_display != NULL && _display->isOn() && millis() >= next_batt_chck) {
+  if (_display != NULL && _display->isOn() && timeCame(millis(), next_batt_chck, 8000)) {
     _cached_batt_mv = getBattMilliVolts();
     next_batt_chck = millis() + 8000;
   }
