@@ -22,8 +22,8 @@ and is not the official MeshCore, the Observer, or the gdpr fork itself. What th
   the release tagged `beta` (`ota branch beta`). `get ota` shows the channel. A build without
   the release key's public half (`OTA_RELEASE_PUBKEY`) refuses every update. [ota.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/ota.md)
   has the details.
-- **Releases:** in [this repository's releases](https://github.com/sweden-mesh/MeshCore-lou-gdpr/releases), none yet. No node in the field runs
-  this lineage yet. This repository never publishes to the gdpr fork's own OTA channel: the gdpr fork's
+- **Releases:** in [this repository's releases](https://github.com/sweden-mesh/MeshCore-lou-gdpr/releases), from lou-24. The first
+  time, flash by USB: a node does not change to this lineage by an update over Wi-Fi. This repository never publishes to the gdpr fork's own OTA channel: the gdpr fork's
   release and upload workflows are removed here. A node on the gdpr fork's own images stays on that fork's
   channel.
 
