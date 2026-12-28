@@ -525,8 +525,11 @@ class WiFiNetworkLink final : public NetworkLinkBase {
     }
 
     // The WiFi stack does not retry after this disconnect reason, so do it here, once per outage.
-    if (_prompt_reconnect_pending.load(std::memory_order_relaxed) &&
-        (uint32_t)(now_ms - _last_disconnect_time.load(std::memory_order_relaxed)) >=
+    // The event comes from another task: first whether there is one, then its time, then the clock.
+    // A drop later than the clock that was read would look 49 days old, and the wait would be skipped.
+    const bool dropped = _prompt_reconnect_pending.load();
+    const uint32_t dropped_at = (uint32_t)_last_disconnect_time.load();
+    if (dropped && (uint32_t)(millis() - dropped_at) >=
             MQTTConnectionPolicy::kWifiPromptReconnectDelayMs) {
       _prompt_reconnect_pending.store(false, std::memory_order_relaxed);
       if (!connected && _ssid[0] != '\0' && WiFi.getAutoReconnect()) {
