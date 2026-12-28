@@ -1,5 +1,6 @@
 // Based on src/helpers/ui/companion-new/UITask.cpp at 88bbae29.
 #include "UITask.h"
+#include <helpers/TimeCame.h>
 #include <helpers/ForkText.h>
 #include <helpers/TxtDataHelpers.h>
 #include "target.h"
@@ -227,7 +228,7 @@ class HomeScreen : public UIScreen {
   int next_sensors_refresh = 0;
 
   void refresh_sensors() {
-    if (millis() > next_sensors_refresh) {
+    if (timeCame(millis(), next_sensors_refresh, SCREEN_AHEAD_MILLIS)) {
       sensors_lpp.reset();
       sensors_nb = 0;
       sensors_lpp.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
@@ -620,7 +621,7 @@ public:
         display.setCursor(display.width() - snr_width - 1, y);
         display.print(snr_s);
       }
-      if (millis() < discovery_req_time + 5000) {
+      if (!timeCame(millis(), discovery_req_time + 5000, 5000)) {
         return 1000; // more frequent updates just after req
       } else if (count < DISCOVERED_NODES_TABLE_SIZE -1) { // show only 5 sec after last disc
         y = 10 + 11 * DISCOVERED_NODES_TABLE_SIZE;
@@ -705,7 +706,7 @@ public:
 #endif
 #if UI_DISCOVER_SCREEN
     if (c == KEY_ENTER && _page == HomePage::DISCOVERY) {
-      if (millis() > discovery_req_time + 5000) { // rate limiter
+      if (timeCame(millis(), discovery_req_time + 5000, 5000)) { // rate limiter
         sendDiscoverRequest();
       }
       return true;
@@ -968,8 +969,8 @@ void UITask::onControlDataRecv(const mesh::Packet* packet) {
 
 void UITask::userLedHandler() {
 #ifdef PIN_STATUS_LED
-  int cur_time = millis();
-  if (cur_time > next_led_change) {
+  uint32_t cur_time = millis();
+  if (timeCame(cur_time, next_led_change, SCREEN_AHEAD_MILLIS)) {
     if (led_state == 0) {
       led_state = 1;
       if (_msgcount > 0) {
@@ -1033,7 +1034,7 @@ bool UITask::isButtonPressed() const {
 void UITask::handlePowerPageFocus(uint8_t events, bool handlingInput) {
   // Consume even when busy: an old event must not steal focus later.
   if (!(events & PowerBankUi::EVENT_REQUEST_FOCUS) || handlingInput ||
-      !_display || curr != home || millis() < _alert_expiry) return;
+      !_display || curr != home || !timeCame(millis(), _alert_expiry, SCREEN_AHEAD_MILLIS)) return;
   if (static_cast<HomeScreen*>(home)->showPowerPage()) checkDisplayOn(0);
 }
 
@@ -1106,7 +1107,7 @@ void UITask::loop() {
   }
   else if ((powerEvents & PowerBankUi::EVENT_PAGE_ACTION) && c == 0 &&
            _display && _display->isOn() && curr == home && homeScreen->isPowerPage() &&
-           millis() >= _alert_expiry) {
+           timeCame(millis(), _alert_expiry, SCREEN_AHEAD_MILLIS)) {
     powerUi.handlePageAction();
     _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
     _next_refresh = 0;
@@ -1129,7 +1130,7 @@ void UITask::loop() {
 #endif
 #if defined(DISP_BACKLIGHT) || defined(EXP_PIN_BACKLIGHT)
 #if defined(BACKLIGHT_BTN)
-  if (millis() > next_backlight_btn_check) {
+  if (timeCame(millis(), next_backlight_btn_check, SCREEN_AHEAD_MILLIS)) {
     if (backlight_btn.isPressed()) {
       if (!_display->isOn()) {
         _display->turnOn(_node_prefs->ui_max_partial);
@@ -1160,7 +1161,7 @@ void UITask::loop() {
       backlight_state = backlight_btn.isPressed();
     #endif
   } else {
-    backlight_state = (millis() < _backlight_off);
+    backlight_state = (!timeCame(millis(), _backlight_off, _node_prefs->ui_backlight_delay * 1000));
   }
 
 #if defined(DISP_BACKLIGHT)
@@ -1187,9 +1188,9 @@ void UITask::loop() {
   if (curr) curr->poll();
 
   if (_display != NULL && _display->isOn()) {
-    if (millis() >= _next_refresh && curr) {
+    if (timeCame(millis(), _next_refresh, SCREEN_AHEAD_MILLIS) && curr) {
       const bool powerFrame = curr == home && homeScreen->isPowerPage();
-      const bool alertVisible = millis() < _alert_expiry;
+      const bool alertVisible = !timeCame(millis(), _alert_expiry, SCREEN_AHEAD_MILLIS);
       // The power page keeps its pixels between field updates.
       if (!powerFrame || (powerPageHadAlert && !alertVisible)) homeScreen->invalidatePowerPage();
       if (!powerFrame) _display->startFrame();
@@ -1220,7 +1221,7 @@ void UITask::loop() {
         _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
       }
 #endif
-      if (millis() > _auto_off) {
+      if (timeCame(millis(), _auto_off, _node_prefs->ui_auto_off_delay * 1000)) {
         homeScreen->invalidatePowerPage();
         if (_node_prefs->ui_auto_off_blank &&
               !(_node_prefs->ui_auto_off_keep_msgs
@@ -1239,7 +1240,7 @@ void UITask::loop() {
 #endif
 
 #ifdef AUTO_SHUTDOWN_MILLIVOLTS
-  if (millis() > next_batt_chck) {
+  if (timeCame(millis(), next_batt_chck, 8000)) {
     uint16_t milliVolts = getBattMilliVolts();
     if (milliVolts > 0 && milliVolts < AUTO_SHUTDOWN_MILLIVOLTS) {
       if(!board.isExternalPowered()) {

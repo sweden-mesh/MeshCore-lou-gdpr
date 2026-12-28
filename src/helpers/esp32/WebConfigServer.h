@@ -123,7 +123,7 @@ private:
   struct BatchEntry {
     char key[24];     // allowlisted config key (echoed back to the UI); empty for CLI entries
     char cmd[160];    // full CLI command (may contain secrets - never echoed)
-    char reply[160];  // CLI reply budget, same 160 bytes the serial console gets
+    char reply[164];  // 160 and a prefix like `01|`, as on the serial console: what a command gets
   };
 
   NodePrefs* _prefs;
