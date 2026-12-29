@@ -80,7 +80,8 @@ void Fork::loopUpkeep() {
   LocationProvider* gps = sensors.getLocationProvider();
   if (gps != NULL && sensors.getSettingByKey("gps") != NULL) {
     if (_gps_clock.running && !gps->isGettingTime()) gpsClockNotStarted(&_gps_clock);   // its owner switched it
-    const GpsClockStep step = gpsClockStep(&_gps_clock, now, _mesh.getRTCClock()->getCurrentTime());
+    const GpsClockStep step = gpsClockStep(&_gps_clock, now, _mesh.getRTCClock()->getCurrentTime(),
+                                           upkeepBatteryLow(_upkeep.cutoff, _cutoff_mv, _upkeep.stop_mv));
     if (step == GPS_CLOCK_START && !gps->startForTime()) gpsClockNotStarted(&_gps_clock);
     if (step == GPS_CLOCK_STOP) gps->stopForTime();
   }
