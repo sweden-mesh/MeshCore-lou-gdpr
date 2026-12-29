@@ -2028,9 +2028,10 @@ void MyMesh::loop() {
 
 #if defined(WITH_MQTT_BRIDGE) && defined(OTA_MANIFEST_BASE)
   if (_ota_update_at && millisHasNowPassed(_ota_update_at)) { // deferred `ota update`
-    _ota_update_at = 0;                                       // clear timer
     // The download runs in update mode, with neither MQTT session nor the mesh beside it.
+    // The drain still answers the mesh: the timer stands until then, so a second `ota` is refused.
     drainOutbound(decltype(_bridge_ctl)::OTA_TX_DRAIN_TIMEOUT_MS);
+    _ota_update_at = 0;                                       // clear timer
     board.otaRebootIntoUpdateMode(_ota_update_channel);
   }
 #endif
