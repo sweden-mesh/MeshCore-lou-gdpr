@@ -105,6 +105,7 @@ class Fork {
   uint16_t _clock_taken = 0;                   // times the owner's mesh clock set this one
   uint8_t _clock_from[4] = {0};
   MeshClockBack _clock_back = {};              // ... and set it back
+  MeshClockLive _clock_live = {};              // the newest time from an owner's node with a time server
 
   bool commandKey(uint8_t key[PUB_KEY_SIZE]);
   bool clockFromServer();

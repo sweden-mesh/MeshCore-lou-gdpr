@@ -183,17 +183,21 @@ void Fork::onAdvert(const mesh::Identity& id, uint32_t timestamp, const uint8_t*
   if (!_upkeep.clock_mesh || len < 3 || (app_data[0] & ADV_FEAT1_MASK) == 0 || id.matches(_mesh.self_id)) return;
   const uint32_t clock = _mesh.getRTCClock()->getCurrentTime();
   const uint32_t now_ms = _mesh._ms->getMillis();
-  const uint32_t take = meshClockTake(clock, timestamp, rtcBuildDayEpoch(__DATE__),
-                                      meshClockBackDue(&_clock_back, now_ms));
-  if (take == 0 || (FORK_UPLINK && clock >= MESH_CLOCK_FLOOR)) return;
+  const uint32_t build = rtcBuildDayEpoch(__DATE__);
+  const uint32_t take = meshClockTake(clock, timestamp, build, meshClockBackDue(&_clock_back, now_ms));
+  // an odd time may have the time-server tag, and is then kept also when the clock is right
+  if ((take == 0 && (timestamp & 1) == 0) || (FORK_UPLINK && clock >= MESH_CLOCK_FLOOR)) return;
   uint8_t cmd_key[PUB_KEY_SIZE];
   if (!commandKey(cmd_key)) return;
   const size_t at = 1 + ((app_data[0] & ADV_LATLON_MASK) ? 8 : 0);
   if (at + 2 > len) return;
   const uint16_t tag = (uint16_t)(app_data[at] | (app_data[at + 1] << 8));
+  const uint16_t ntp = meshClockTagOf(cmd_key, id.pub_key, timestamp, true);
+  if (tag == ntp && timestamp >= MESH_CLOCK_FLOOR && rtcTimePlausible(timestamp, build) &&
+      !meshClockIsLive(&_clock_live, timestamp, (uint32_t)(_mesh.uptime.getMillis() / 1000))) return;   // an old advert sent again
+  if (take == 0) return;
   const bool back = take < clock;
-  if (!meshClockTagAccepted(tag, meshClockTagOf(cmd_key, id.pub_key, timestamp),
-                            meshClockTagOf(cmd_key, id.pub_key, timestamp, true),
+  if (!meshClockTagAccepted(tag, meshClockTagOf(cmd_key, id.pub_key, timestamp), ntp,
                             meshClockNeedsServer(clock, take))) return;
   _mesh.getRTCClock()->setCurrentTime(take);
   if (back) meshClockBackTaken(&_clock_back, now_ms);
