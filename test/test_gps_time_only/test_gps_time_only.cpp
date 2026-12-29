@@ -211,7 +211,19 @@ TEST_F(Bench, ASavedPeriodDoesNotTouchTheRun) {
   EXPECT_EQ(LOW, g_pin[POWER]);
 }
 
-// The hook in UpkeepHooks.cpp, line for line: rule and provider together, from a start to the end.
+// The rule takes the battery as an argument with a default, so a hook that forgets it still compiles,
+// and a node back from an empty battery would run its GPS at once.
+TEST(Hook, TellsTheRuleWhetherTheBatteryIsLow) {
+  FILE* f = fopen("examples/simple_repeater/UpkeepHooks.cpp", "r");
+  ASSERT_NE(nullptr, f);
+  std::string src;
+  for (int c; (c = fgetc(f)) != EOF;) if (!isspace(c)) src += (char)c;
+  fclose(f);
+  EXPECT_NE(std::string::npos, src.find("gpsClockStep(&_gps_clock,now,_mesh.getRTCClock()->getCurrentTime(),"
+                                        "upkeepBatteryLow(_upkeep.cutoff,_cutoff_mv,_upkeep.stop_mv))"));
+}
+
+// The hook in UpkeepHooks.cpp, with a battery that is not low: rule and provider together, from a start to the end.
 static void hook(GpsClockRun* run, LocationProvider* gps, uint32_t uptime, uint32_t clock) {
   if (run->running && !gps->isGettingTime()) gpsClockNotStarted(run);
   const GpsClockStep step = gpsClockStep(run, uptime, clock);
