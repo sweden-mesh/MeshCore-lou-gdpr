@@ -16,6 +16,8 @@
 // feature that is off contributes no code, no CLI command and no file access: its
 // settings file is left exactly as the last build that had it wrote it. Signed
 // pull OTA is not a feature: every Observer image of this fork carries it (docs/fork.md).
+// An image with none of the three is named "base": upkeep, the storage protection and the
+// rest that every image has.
 
 #ifdef WITH_AUTO_SCOPE
   #define FORK_AUTO_SCOPE   1
@@ -44,7 +46,7 @@
 // in the fixed order as, ar, rc, run together ("arrc"), or "" with none. The order
 // is what makes a name unique per combination, so it is never sorted or reordered.
 static inline const char* forkFeatureToken(bool auto_scope, bool auto_reply, bool mqtt_command) {
-  static const char* const tokens[8] = { "", "rc", "ar", "arrc", "as", "asrc", "asar", "asarrc" };
+  static const char* const tokens[8] = { "base", "rc", "ar", "arrc", "as", "asrc", "asar", "asarrc" };
   return tokens[(auto_scope ? 4 : 0) | (auto_reply ? 2 : 0) | (mqtt_command ? 1 : 0)];
 }
 
@@ -66,7 +68,7 @@ static inline bool forkFeaturesOfVersion(const char* version, char* out, size_t 
   const char* end = strchr(p, '-');
   if (end == NULL) return false;
   size_t n = (size_t)(end - p);
-  for (int bits = 1; bits < 8; bits++) {
+  for (int bits = 0; bits < 8; bits++) {
     const char* t = forkFeatureToken(bits & 4, bits & 2, bits & 1);
     if (strlen(t) == n && strncmp(t, p, n) == 0 && n < out_size) {
       memcpy(out, p, n);
