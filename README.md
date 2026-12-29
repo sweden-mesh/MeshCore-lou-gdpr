@@ -10,7 +10,7 @@ and the mesh, signed pull OTA, auto-scope and upkeep, on top of the gdpr setting
 and is not the official MeshCore, the Observer, or the gdpr fork itself. What the gdpr settings withhold is in
 [docs/gdpr.md](docs/gdpr.md).
 
-- **Upstream:** the gdpr fork's release tags `gdpr-v*` (`gdpr-v1.19.0-1` today), never its branches and never
+- **Upstream:** the gdpr fork's release tags `gdpr-v*` (`gdpr-v1.19.0-2` today), never its branches and never
   agessaman directly.
   `.github/workflows/upstream.yml` turns a newer one into a branch and a pull request; it never
   merges or releases.
@@ -22,8 +22,8 @@ and is not the official MeshCore, the Observer, or the gdpr fork itself. What th
   the release tagged `beta` (`ota branch beta`). `get ota` shows the channel. A build without
   the release key's public half (`OTA_RELEASE_PUBKEY`) refuses every update. [ota.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/ota.md)
   has the details.
-- **Releases:** in [this repository's releases](https://github.com/sweden-mesh/MeshCore-lou-gdpr/releases), none yet. No node in the field runs
-  this lineage yet. This repository never publishes to the gdpr fork's own OTA channel: the gdpr fork's
+- **Releases:** in [this repository's releases](https://github.com/sweden-mesh/MeshCore-lou-gdpr/releases), from lou-24. The first
+  time, flash by USB: a node does not change to this lineage by an update over Wi-Fi. This repository never publishes to the gdpr fork's own OTA channel: the gdpr fork's
   release and upload workflows are removed here. A node on the gdpr fork's own images stays on that fork's
   channel.
 
@@ -121,36 +121,11 @@ This is the list CI runs (`.github/workflows/run-unit-tests.yml`). Every pull re
 [fork-contributing.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/fork-contributing.md) before changing anything; a change to shared
 code is made in lou-lib, not here.
 
-## Files changed over gdpr-v1.19.0-1
+## Files changed over gdpr-v1.19.0-2
 
-The lou hooks, the same per-base files as MeshCore-lou-observer. `git diff gdpr-v1.19.0-1..main --stat`
+The lou hooks, the same per-base files as MeshCore-lou-observer. `git diff gdpr-v1.19.0-2..main --stat`
 touches only these. A = added, M = changed, D = removed.
 
-- M `build.sh`
-- M `CONTRIBUTING.md`
-- M `docs/cli_commands.md`
-- M `docs/faq.md`
-- M `docs/kiss_modem_protocol.md`
-- A `docs/radio_presets.md`
-- A `examples/simple_repeater/AutoReply.cpp`
-- A `examples/simple_repeater/AutoReply.h`
-- A `examples/simple_repeater/AutoReplyHooks.cpp`
-- A `examples/simple_repeater/AutoScopeHooks.cpp`
-- A `examples/simple_repeater/FilterHooks.cpp`
-- A `examples/simple_repeater/Fork.cpp`
-- A `examples/simple_repeater/Fork.h`
-- A `examples/simple_repeater/ForkOta.cpp`
-- M `examples/simple_repeater/main.cpp`
-- A `examples/simple_repeater/MeshAliveHooks.cpp`
-- A `examples/simple_repeater/MqttCommandHooks.cpp`
-- A `examples/simple_repeater/MqttControl.cpp`
-- A `examples/simple_repeater/MqttControl.h`
-- A `examples/simple_repeater/MqttRelayHooks.cpp`
-- M `examples/simple_repeater/MyMesh.cpp`
-- M `examples/simple_repeater/MyMesh.h`
-- A `examples/simple_repeater/UpkeepHooks.cpp`
-- M `examples/simple_room_server/main.cpp`
-- M `examples/simple_room_server/MyMesh.h`
 - D `.github/workflows/build-companion-firmwares.yml`
 - D `.github/workflows/build-observer-firmwares-beta.yml`
 - D `.github/workflows/build-observer-firmwares.yml`
@@ -167,9 +142,39 @@ touches only these. A = added, M = changed, D = removed.
 - D `.github/workflows/sync-flasher-content.yml`
 - A `.github/workflows/upstream.yml`
 - M `.gitignore`
+- D `.meshlog-review`
+- M `build.sh`
+- M `CONTRIBUTING.md`
+- M `docs/cli_commands.md`
+- M `docs/faq.md`
+- M `docs/kiss_modem_protocol.md`
+- A `docs/radio_presets.md`
+- M `examples/companion_radio/MyMesh.cpp`
+- A `examples/simple_repeater/AutoReply.cpp`
+- A `examples/simple_repeater/AutoReply.h`
+- A `examples/simple_repeater/AutoReplyHooks.cpp`
+- A `examples/simple_repeater/AutoScopeHooks.cpp`
+- A `examples/simple_repeater/FilterHooks.cpp`
+- A `examples/simple_repeater/Fork.cpp`
+- A `examples/simple_repeater/Fork.h`
+- A `examples/simple_repeater/ForkOta.cpp`
+- A `examples/simple_repeater/GetConfigHooks.cpp`
+- M `examples/simple_repeater/main.cpp`
+- A `examples/simple_repeater/MeshAliveHooks.cpp`
+- A `examples/simple_repeater/MqttCommandHooks.cpp`
+- A `examples/simple_repeater/MqttControl.cpp`
+- A `examples/simple_repeater/MqttControl.h`
+- A `examples/simple_repeater/MqttRelayHooks.cpp`
+- M `examples/simple_repeater/MyMesh.cpp`
+- M `examples/simple_repeater/MyMesh.h`
+- A `examples/simple_repeater/UpkeepHooks.cpp`
+- M `examples/simple_room_server/main.cpp`
+- M `examples/simple_room_server/MyMesh.cpp`
+- M `examples/simple_room_server/MyMesh.h`
 - A `include/ForkFeatures.h`
 - M `lib/PsychicMqttClient/src/PsychicMqttClient.cpp`
 - M `lib/PsychicMqttClient/src/PsychicMqttClient.h`
+- M `MQTT_IMPLEMENTATION.md`
 - M `platformio.ini`
 - M `README.md`
 - A `scripts/boards-core.txt`
@@ -181,6 +186,7 @@ touches only these. A = added, M = changed, D = removed.
 - A `scripts/tests/test_ota_channel_gdpr.py`
 - D `scripts/verify_ota_channel.py`
 - M `src/Dispatcher.h`
+- M `src/helpers/ArduinoHelpers.h`
 - M `src/helpers/AutoDiscoverRTCClock.cpp`
 - M `src/helpers/bridges/MQTTBridge.cpp`
 - M `src/helpers/bridges/MQTTBridge.h`
@@ -193,6 +199,7 @@ touches only these. A = added, M = changed, D = removed.
 - D `src/helpers/MQTTConnectionPolicy.h`
 - A `src/helpers/MqttControlSlotRepair.h`
 - M `src/helpers/MQTTDefaults.h`
+- M `src/helpers/MQTTGdprSettings.h`
 - D `src/helpers/MQTTObserverValidation.h`
 - D `src/helpers/MQTTPacketFilter.h`
 - M `src/helpers/MQTTPrefsCodec.h`
@@ -200,23 +207,29 @@ touches only these. A = added, M = changed, D = removed.
 - D `src/helpers/MQTTReplyFormat.h`
 - M `src/helpers/MQTTTopicRouter.h`
 - M `src/helpers/NetworkLink.cpp`
+- M `src/helpers/NetworkLink.h`
 - M `src/helpers/NetworkPolicy.h`
 - M `src/helpers/NtpClockSync.h`
 - M `src/helpers/NtpDiagPolicy.h`
 - A `src/helpers/NtpServerStep.h`
 - M `src/helpers/ObserverCLI.cpp`
+- M `src/helpers/OtaChannel.h`
+- M `src/helpers/OtaCheckPolicy.h`
+- A `src/helpers/OtaDownloadRetry.h`
 - M `src/helpers/RegionMap.cpp`
 - M `src/helpers/RegionMap.h`
 - A `src/helpers/RtcBackup.h`
 - M `src/helpers/ui/server/UITask.h`
 - M `src/helpers/ui/ST7735Display.cpp`
 - A `src/helpers/WifiPromptReconnectPolicy.h`
+- M `src/Mesh.cpp`
 - M `src/MeshCore.h`
 - A `test/data/build-matrix-companion.txt`
 - A `test/data/build-matrix-core.txt`
 - A `test/data/build-matrix-observer.txt`
 - M `test/mocks/Arduino.h`
 - M `test/README.md`
+- A `test/test_monotonic_millis/test_monotonic_millis.cpp`
 - M `test/test_mqtt_connection_policy/test_mqtt_connection_policy.cpp`
 - M `test/test_mqtt_error_labels/test_mqtt_error_labels.cpp`
 - M `test/test_mqtt_payload_builder/test_mqtt_payload_builder.cpp`
@@ -224,6 +237,9 @@ touches only these. A = added, M = changed, D = removed.
 - M `test/test_mqtt_presets/test_mqtt_presets.cpp`
 - M `test/test_network_policy/test_network_policy.cpp`
 - A `test/test_ntp_server_step/test_ntp_server_step.cpp`
+- M `test/test_observer_validation/test_observer_validation.cpp`
+- M `test/test_ota_check_policy/test_ota_check_policy.cpp`
+- A `test/test_ota_download_retry/test_ota_download_retry.cpp`
 - A `test/test_rtc_backup/test_rtc_backup.cpp`
 - A `tools/lou-tests.sh`
 - A `tools/lou-tool.sh`
