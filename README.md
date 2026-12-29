@@ -10,7 +10,7 @@ and the mesh, signed pull OTA, auto-scope and upkeep, on top of the gdpr setting
 and is not the official MeshCore, the Observer, or the gdpr fork itself. What the gdpr settings withhold is in
 [docs/gdpr.md](docs/gdpr.md).
 
-- **Upstream:** the gdpr fork's release tags `gdpr-v*` (`gdpr-v1.19.0-1` today), never its branches and never
+- **Upstream:** the gdpr fork's release tags `gdpr-v*` (`gdpr-v1.19.0-2` today), never its branches and never
   agessaman directly.
   `.github/workflows/upstream.yml` turns a newer one into a branch and a pull request; it never
   merges or releases.
