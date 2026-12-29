@@ -12,6 +12,7 @@
 #include <helpers/OtaChannel.h>
 #include <helpers/OtaCheckPolicy.h>
 #include <helpers/OtaUpdateMode.h>
+#include <helpers/NetworkLink.h>
 
 #define OTA_SETTINGS_FILE        "/ota"
 #define OTA_LEGACY_SETTINGS_FILE "/mqttcontrol"
@@ -184,6 +185,24 @@ bool Fork::handleOtaCommand(char* command, char* reply) {
     strcpy(reply, "> no channel in this build (built without build.sh)");
 #endif
     if (_ota_mirror[0]) snprintf(reply + strlen(reply), 160 - strlen(reply), ", mirror %s", _ota_mirror);
+    return true;
+  }
+  if (memcmp(command, "ota switch", 10) == 0 && (command[10] == 0 || command[10] == ' ')) {
+#if defined(ESP_PLATFORM) && defined(OTA_MANIFEST_BASE)
+    const char* arg = command + 10;
+    while (*arg == ' ') arg++;
+    bool plane_on = false;
+#ifdef WITH_MQTT_COMMAND
+    plane_on = _mqtt_control.isEnabled();
+#endif
+    if (!otaSwitchAsk(arg, FORK_FEATURE_TOKEN, plane_on, reply, 160)) return true;
+    if (_mesh.isDeferredOtaUpdatePending()) strcpy(reply, "ERR: an update is already on its way");
+    else if (const char* refusal = otaUpdateModeRefusal(board.otaImagePending())) strcpy(reply, refusal);
+    else if (!activeNetworkLink().isConnected()) snprintf(reply, 160, "ERR: %s not connected", activeNetworkLink().mediumName());
+    else if (_mesh.beginDeferredOtaUpdate()) _mesh._ota_update_channel |= OTA_UM_SWITCH;
+#else
+    strcpy(reply, "ERR: no channel in this build (built without build.sh)");
+#endif
     return true;
   }
   if (memcmp(command, "set ota.auto ", 13) == 0) {

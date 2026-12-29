@@ -64,6 +64,10 @@ static inline bool forkFeaturesOfVersion(const char* version, char* out, size_t 
   p += 5;
   if (*p < '0' || *p > '9') return false;
   while (*p >= '0' && *p <= '9') p++;
+  if (p[0] == 'r' && p[1] == 'c') {   // a candidate: lou-25rc, lou-25rc1
+    p += 2;
+    while (*p >= '0' && *p <= '9') p++;
+  }
   if (*p++ != '-') return false;
   const char* end = strchr(p, '-');
   if (end == NULL) return false;

@@ -48,6 +48,7 @@
 #include <helpers/CliAwaitPolicy.h>
 #include <helpers/ReplyEchoGuard.h>
 #include <helpers/CommonCLI.h>
+#include <helpers/OtaUpdateMode.h>
 #include <helpers/IdentityStore.h>
 #include <helpers/SimpleMeshTables.h>
 #include <helpers/StaticPoolPacketManager.h>
@@ -477,7 +478,7 @@ public:
   bool beginDeferredOtaUpdate() override {
     _ota_update_at = millis() + 2500;
     if (_ota_update_at == 0) _ota_update_at = 1;  // 0 means "none"
-    _ota_update_channel = _prefs.ota_channel;
+    _ota_update_channel = otaUmChannelOf(_prefs.ota_channel);
 #if defined(WITH_MQTT_BRIDGE)
     // Broadcast START now, while the loop still runs (the 2.5 s reply window):
     // the deferred flash blocks the loop and, on success, reboots — so a start

@@ -179,6 +179,7 @@ static struct {
   volatile uint8_t step;
   char tried[OTA_UM_TRIED_LEN];
 } ota_progress;
+static bool ota_um_switch = false;     // update mode takes the board's other image (OTA_UM_SWITCH)
 static bool ota_update_mode = false;   // the fetch leaves the restart to otaUpdateModeRun()
 static uint32_t ota_um_started_ms = 0;  // update mode's start, for the download's retries
 static uint8_t ota_um_power_save = 0;   // the Wi-Fi power save the retries reconnect with
@@ -226,7 +227,9 @@ void ESP32Board::otaUpdateModeRun(uint8_t channel, uint8_t counter, const char* 
                                   const char* wifi_password, uint8_t wifi_tx_power,
                                   uint8_t wifi_power_save, const char* current_ver) {
   const uint32_t started = millis();
-  Serial.printf("OTA: update mode #%u, channel %s\n", counter, ota_channel_name(channel));
+  ota_um_switch = (channel & OTA_UM_SWITCH) != 0;
+  channel = otaUmChannelOf(channel);
+  Serial.printf("OTA: update mode #%u, channel %s%s\n", counter, ota_channel_name(channel), ota_um_switch ? ", switching image" : "");
   inhibit_sleep = true;
   ota_update_mode = true;
   ota_um_started_ms = started;
@@ -765,6 +768,15 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
     return false;
   }
 
+  // The image asked for: this one's own successor, or in a switch the board's other image.
+  char want_variant[96];
+  const char* want_features = ota_um_switch ? otaSwitchTarget(FORK_FEATURE_TOKEN) : FORK_FEATURE_TOKEN;
+  if (!ota_um_switch) snprintf(want_variant, sizeof(want_variant), "%s", OTA_VARIANT);
+  else if (!otaSwitchVariant(OTA_VARIANT, FORK_FEATURE_TOKEN, want_variant, sizeof(want_variant))) {
+    strcpy(reply, "ERR: this board has no other image");
+    return false;
+  }
+
   // --- Fetch this variant's slim manifest ----------------------------------
   // <base>/<OTA_VARIANT>.json — a ~180 byte per-variant file, not the full config.json.
   // The channel first; the mirror, when one is set, only once the channel's fetch failed
@@ -773,6 +785,7 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   portENTER_CRITICAL(&ota_check_mux);
   memcpy(mirror, ota_mirror, sizeof(mirror));
   portEXIT_CRITICAL(&ota_check_mux);
+  if (ota_um_switch) mirror[0] = 0;   // a mirror gives later builds only, a switch takes the same one too
   char murl[200];
   WiFiClientSecure mclient;  // the channel, and a mirror on https
   WiFiClient mplain;         // a mirror on http
@@ -795,7 +808,7 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   char first[96] = {0};   // the channel's failure, for a report that names both hosts
   for (int attempt = 0;; attempt++) {
     const OtaSource source = otaSourceFor(attempt, mirror);
-    if (source == OTA_FROM_CHANNEL) snprintf(murl, sizeof(murl), "%s/%s.json", manifest_base, OTA_VARIANT);
+    if (source == OTA_FROM_CHANNEL) snprintf(murl, sizeof(murl), "%s/%s.json", manifest_base, want_variant);
     else otaMirrorJoin(murl, sizeof(murl), mirror, OTA_VARIANT ".json");
     if (ota_readManifest(murl, mclient, mplain, doc, dry_run, reply)) {
       from_mirror = source == OTA_FROM_MIRROR;
@@ -850,15 +863,15 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   }
   switch (otaManifestCombination(OTA_RELEASE_PUBKEY, manifest_sha, avail_version, file_url,
                                  manifest_variant, manifest_features, manifest_sig2,
-                                 OTA_VARIANT, FORK_FEATURE_TOKEN)) {
+                                 want_variant, want_features)) {
     case OTA_COMBO_OK:
       break;
     case OTA_COMBO_UNSIGNED:
       strcpy(reply, "ERR: manifest does not sign its combination (sig2) - refused");
       return false;
     default:
-      snprintf(reply, 160, "ERR: manifest is for %s, this node is %s - refused",
-               manifest_variant, OTA_VARIANT);
+      snprintf(reply, 160, "ERR: manifest is for %s, asked for %s - refused",
+               manifest_variant, want_variant);
       return false;
   }
 #else
@@ -904,6 +917,8 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   // The full strings: the revision sits after the version token.
   OtaVerdict verdict = otaUpdateVerdict(current_ver, avail_version, own_build, avail_build, hash_equal);
   int behind = (own_build >= 0 && avail_build >= 0) ? avail_build - own_build : 0;
+  // The same release holds both images, with one hash: in a switch only an older one is refused.
+  if (ota_um_switch && verdict == OTA_UP_TO_DATE) verdict = OTA_NEWER;
   bool up_to_date = (verdict != OTA_NEWER);
   bool older = (verdict == OTA_OLDER);
 
