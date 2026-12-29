@@ -1,3 +1,101 @@
+GAT562_30S_Mesh_Kit_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=GAT562_30S_Mesh_Kit_repeater-base
+GAT562_Mesh_EVB_Pro_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=GAT562_Mesh_EVB_Pro_repeater-base
+GAT562_Mesh_Tracker_Pro_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=GAT562_Mesh_Tracker_Pro_repeater-base
+Generic_E22_sx1262_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Generic_E22_sx1262_repeater-base
+Generic_E22_sx1268_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Generic_E22_sx1268_repeater-base
+Heltec_ct62_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_ct62_repeater-base
+Heltec_E213_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_E213_repeater-base
+Heltec_E290_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_E290_repeater-base
+Heltec_mesh_solar_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_mesh_solar_repeater-base
+heltec_meshpocket_v2_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_meshpocket_v2_repeater-base
+heltec_rc32_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_rc32_repeater-base
+heltec_rc32_without_display_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_rc32_without_display_repeater-base
+heltec_rc52_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_rc52_repeater-base
+heltec_rc52_without_display_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_rc52_without_display_repeater-base
+Heltec_t096_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_t096_repeater-base
+Heltec_t114_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_t114_repeater-base
+Heltec_t114_without_display_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_t114_without_display_repeater-base
+Heltec_t1_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_t1_repeater-base
+Heltec_tower_v2_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_tower_v2_repeater-base
+heltec_tracker_v2_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_tracker_v2_repeater-base
+Heltec_v2_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_v2_repeater-base
+Heltec_v3_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_v3_repeater-base
+heltec_v4_expansionkit_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_v4_expansionkit_repeater-base
+heltec_v4_r8_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_v4_r8_repeater-base
+heltec_v4_r8_tft_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_v4_r8_tft_repeater-base
+heltec_v4_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_v4_repeater-base
+heltec_v4_tft_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=heltec_v4_tft_repeater-base
+Heltec_Wireless_Paper_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_Wireless_Paper_repeater-base
+Heltec_Wireless_Tracker_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_Wireless_Tracker_repeater-base
+Heltec_WSL3_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Heltec_WSL3_repeater-base
+ikoka_handheld_nrf_e22_30dbm_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ikoka_handheld_nrf_e22_30dbm_repeater-base
+ikoka_nano_nrf_22dbm_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ikoka_nano_nrf_22dbm_repeater-base
+ikoka_nano_nrf_30dbm_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ikoka_nano_nrf_30dbm_repeater-base
+ikoka_nano_nrf_33dbm_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ikoka_nano_nrf_33dbm_repeater-base
+ikoka_stick_nrf_22dbm_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ikoka_stick_nrf_22dbm_repeater-base
+ikoka_stick_nrf_30dbm_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ikoka_stick_nrf_30dbm_repeater-base
+ikoka_stick_nrf_33dbm_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ikoka_stick_nrf_33dbm_repeater-base
+KeepteenLT1_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=KeepteenLT1_repeater-base
+LilyGo_T-Echo-Lite_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_T-Echo-Lite_repeater-base
+LilyGo_T-Echo_Card_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_T-Echo_Card_repeater-base
+LilyGo_T-Echo_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_T-Echo_repeater-base
+LilyGo_T3S3_sx1262_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_T3S3_sx1262_repeater-base
+LilyGo_T3S3_sx1276_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_T3S3_sx1276_repeater-base
+LilyGo_T_Impulse_Plus_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_T_Impulse_Plus_repeater-base
+LilyGo_TBeam_1W_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_TBeam_1W_repeater-base
+LilyGo_TDeck_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_TDeck_repeater-base
+LilyGo_TETH_Elite_sx1262_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_TETH_Elite_sx1262_repeater-base
+LilyGo_TLora_V2_1_1_6_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=LilyGo_TLora_V2_1_1_6_repeater-base
+M5Stack_Unit_C6L_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=M5Stack_Unit_C6L_repeater-base
+Mesh_pocket_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Mesh_pocket_repeater-base
+Meshadventurer_sx1262_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Meshadventurer_sx1262_repeater-base
+Meshadventurer_sx1268_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Meshadventurer_sx1268_repeater-base
+meshnology_w12_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=meshnology_w12_repeater-base
+MeshTracker_X1_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=MeshTracker_X1_repeater-base
+Minewsemi_me25ls01_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Minewsemi_me25ls01_repeater-base
+muzi_base_duo_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=muzi_base_duo_repeater-base
+muzi_base_uno_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=muzi_base_uno_repeater-base
+Nano_G2_Ultra_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Nano_G2_Ultra_repeater-base
+Pico2W_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Pico2W_repeater-base
+PicoW_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=PicoW_repeater-base
+ProMicro_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ProMicro_repeater-base
+R1Neo_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=R1Neo_repeater-base
+RAK_11310_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=RAK_11310_repeater-base
+RAK_3112_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=RAK_3112_repeater-base
+RAK_3401_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=RAK_3401_repeater-base
+RAK_3x72_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=RAK_3x72_repeater-base
+RAK_4631_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=RAK_4631_repeater-base
+RAK_WisMesh_Tag_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=RAK_WisMesh_Tag_repeater-base
+SenseCap_Solar_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=SenseCap_Solar_repeater-base
+Station_G2_logging_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Station_G2_logging_repeater-base
+Station_G2_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Station_G2_repeater-base
+Station_G3_ESP32_logging_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Station_G3_ESP32_logging_repeater-base
+Station_G3_ESP32_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Station_G3_ESP32_repeater-base
+t1000e_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=t1000e_repeater-base
+T_Beam_S3_Supreme_SX1262_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=T_Beam_S3_Supreme_SX1262_repeater-base
+Tbeam_SX1262_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Tbeam_SX1262_repeater-base
+Tbeam_SX1276_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Tbeam_SX1276_repeater-base
+Tenstar_C3_sx1262_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Tenstar_C3_sx1262_repeater-base
+Tenstar_C3_sx1268_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Tenstar_C3_sx1268_repeater-base
+ThinkNode_M1_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ThinkNode_M1_repeater-base
+ThinkNode_M3_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ThinkNode_M3_repeater-base
+ThinkNode_M4_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ThinkNode_M4_repeater-base
+ThinkNode_M6_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ThinkNode_M6_repeater-base
+ThinkNode_M7_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=ThinkNode_M7_repeater-base
+Tiny_Relay_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Tiny_Relay_repeater-base
+waveshare_rp2040_lora_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=waveshare_rp2040_lora_repeater-base
+Waveshare_S3_LR1121_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Waveshare_S3_LR1121_repeater-base
+wio-e5-mini_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=wio-e5-mini_repeater-base
+wio-e5_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=wio-e5_repeater-base
+wio_wm1110_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=wio_wm1110_repeater-base
+WioTrackerL1-1W_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=WioTrackerL1-1W_repeater-base
+WioTrackerL1_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=WioTrackerL1_repeater-base
+WioTrackerL1Eink_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=WioTrackerL1Eink_repeater-base
+Xiao_C3_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Xiao_C3_repeater-base
+Xiao_nrf52_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Xiao_nrf52_repeater-base
+Xiao_rp2040_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Xiao_rp2040_repeater-base
+Xiao_S3_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Xiao_S3_repeater-base
+Xiao_S3_WIO_repeater base flags='' version=<mcu>-v1.19.0-lou-14-base variant=Xiao_S3_WIO_repeater-base
 GAT562_30S_Mesh_Kit_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=GAT562_30S_Mesh_Kit_repeater-asarrc
 GAT562_Mesh_EVB_Pro_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=GAT562_Mesh_EVB_Pro_repeater-asarrc
 GAT562_Mesh_Tracker_Pro_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=GAT562_Mesh_Tracker_Pro_repeater-asarrc
@@ -66,16 +164,14 @@ RAK_3401_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_M
 RAK_4631_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=RAK_4631_repeater-asarrc
 RAK_WisMesh_Tag_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=RAK_WisMesh_Tag_repeater-asarrc
 SenseCap_Solar_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=SenseCap_Solar_repeater-asarrc
-Station_G2_logging_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Station_G2_logging_repeater-asarrc
-Station_G2_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Station_G2_repeater-asarrc
-Station_G3_ESP32_logging_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Station_G3_ESP32_logging_repeater-asarrc
-Station_G3_ESP32_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Station_G3_ESP32_repeater-asarrc
+Station_G2_logging_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Station_G2_logging_repeater-asarrc
+Station_G2_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Station_G2_repeater-asarrc
+Station_G3_ESP32_logging_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_RETX=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Station_G3_ESP32_logging_repeater-asarrc
+Station_G3_ESP32_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_RETX=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Station_G3_ESP32_repeater-asarrc
 t1000e_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=t1000e_repeater-asarrc
 T_Beam_S3_Supreme_SX1262_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=T_Beam_S3_Supreme_SX1262_repeater-asarrc
 Tbeam_SX1262_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Tbeam_SX1262_repeater-asarrc
 Tbeam_SX1276_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Tbeam_SX1276_repeater-asarrc
-Tenstar_C3_sx1262_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Tenstar_C3_sx1262_repeater-asarrc
-Tenstar_C3_sx1268_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Tenstar_C3_sx1268_repeater-asarrc
 ThinkNode_M1_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=ThinkNode_M1_repeater-asarrc
 ThinkNode_M3_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=ThinkNode_M3_repeater-asarrc
 ThinkNode_M4_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=ThinkNode_M4_repeater-asarrc
@@ -87,15 +183,42 @@ wio_wm1110_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH
 WioTrackerL1-1W_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=WioTrackerL1-1W_repeater-asarrc
 WioTrackerL1_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=WioTrackerL1_repeater-asarrc
 WioTrackerL1Eink_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=WioTrackerL1Eink_repeater-asarrc
-Xiao_C3_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Xiao_C3_repeater-asarrc
 Xiao_nrf52_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Xiao_nrf52_repeater-asarrc
 Xiao_rp2040_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Xiao_rp2040_repeater-asarrc
 Xiao_S3_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Xiao_S3_repeater-asarrc
 Xiao_S3_WIO_repeater asarrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-asarrc variant=Xiao_S3_WIO_repeater-asarrc
-RAK_3x72_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DNO_FORK_LADDER=1 -DNO_FORK_UPKEEP=1 -DNO_FORK_MESH_CLOCK=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1' version=<mcu>-v1.19.0-lou-14-asar variant=RAK_3x72_repeater-asar
-Tiny_Relay_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DNO_FORK_LADDER=1 -DNO_FORK_UPKEEP=1 -DNO_FORK_MESH_CLOCK=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1' version=<mcu>-v1.19.0-lou-14-asar variant=Tiny_Relay_repeater-asar
-wio-e5-mini_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DNO_FORK_LADDER=1 -DNO_FORK_UPKEEP=1 -DNO_FORK_MESH_CLOCK=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1 -DNO_FORK_TRIGGER=1' version=<mcu>-v1.19.0-lou-14-asar variant=wio-e5-mini_repeater-asar
-wio-e5_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DNO_FORK_LADDER=1 -DNO_FORK_UPKEEP=1 -DNO_FORK_MESH_CLOCK=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1' version=<mcu>-v1.19.0-lou-14-asar variant=wio-e5_repeater-asar
-RAK_3x72_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_LADDER=1 -DNO_FORK_UPKEEP=1 -DNO_FORK_MESH_CLOCK=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1 -DNO_FORK_AT=1' version=<mcu>-v1.19.0-lou-14-asrc variant=RAK_3x72_repeater-asrc
-Tiny_Relay_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_LADDER=1 -DNO_FORK_UPKEEP=1 -DNO_FORK_MESH_CLOCK=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1 -DNO_FORK_AT=1' version=<mcu>-v1.19.0-lou-14-asrc variant=Tiny_Relay_repeater-asrc
-wio-e5_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_LADDER=1 -DNO_FORK_UPKEEP=1 -DNO_FORK_MESH_CLOCK=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1 -DNO_FORK_AT=1' version=<mcu>-v1.19.0-lou-14-asrc variant=wio-e5_repeater-asrc
+RAK_3x72_repeater as flags='-DWITH_AUTO_SCOPE=1' version=<mcu>-v1.19.0-lou-14-as variant=RAK_3x72_repeater-as
+Tenstar_C3_sx1262_repeater as flags='-DWITH_AUTO_SCOPE=1' version=<mcu>-v1.19.0-lou-14-as variant=Tenstar_C3_sx1262_repeater-as
+Tenstar_C3_sx1268_repeater as flags='-DWITH_AUTO_SCOPE=1' version=<mcu>-v1.19.0-lou-14-as variant=Tenstar_C3_sx1268_repeater-as
+Tiny_Relay_repeater as flags='-DWITH_AUTO_SCOPE=1' version=<mcu>-v1.19.0-lou-14-as variant=Tiny_Relay_repeater-as
+wio-e5-mini_repeater as flags='-DWITH_AUTO_SCOPE=1' version=<mcu>-v1.19.0-lou-14-as variant=wio-e5-mini_repeater-as
+wio-e5_repeater as flags='-DWITH_AUTO_SCOPE=1' version=<mcu>-v1.19.0-lou-14-as variant=wio-e5_repeater-as
+Xiao_C3_repeater as flags='-DWITH_AUTO_SCOPE=1' version=<mcu>-v1.19.0-lou-14-as variant=Xiao_C3_repeater-as
+RAK_3x72_repeater ar flags='-DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-ar variant=RAK_3x72_repeater-ar
+Tenstar_C3_sx1262_repeater ar flags='-DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-ar variant=Tenstar_C3_sx1262_repeater-ar
+Tenstar_C3_sx1268_repeater ar flags='-DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-ar variant=Tenstar_C3_sx1268_repeater-ar
+Tiny_Relay_repeater ar flags='-DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-ar variant=Tiny_Relay_repeater-ar
+wio-e5-mini_repeater ar flags='-DWITH_AUTO_REPLY=1 -DNO_FORK_GET_CONFIG=1' version=<mcu>-v1.19.0-lou-14-ar variant=wio-e5-mini_repeater-ar
+wio-e5_repeater ar flags='-DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-ar variant=wio-e5_repeater-ar
+Xiao_C3_repeater ar flags='-DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-ar variant=Xiao_C3_repeater-ar
+RAK_3x72_repeater rc flags='-DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_FILTER=1' version=<mcu>-v1.19.0-lou-14-rc variant=RAK_3x72_repeater-rc
+Tenstar_C3_sx1262_repeater rc flags='-DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-rc variant=Tenstar_C3_sx1262_repeater-rc
+Tenstar_C3_sx1268_repeater rc flags='-DWITH_MQTT_COMMAND=1' version=<mcu>-v1.19.0-lou-14-rc variant=Tenstar_C3_sx1268_repeater-rc
+Tiny_Relay_repeater rc flags='-DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_FILTER=1' version=<mcu>-v1.19.0-lou-14-rc variant=Tiny_Relay_repeater-rc
+wio-e5-mini_repeater rc flags='-DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1 -DNO_FORK_AT=1 -DNO_FORK_LADDER=1' version=<mcu>-v1.19.0-lou-14-rc variant=wio-e5-mini_repeater-rc
+wio-e5_repeater rc flags='-DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_FILTER=1' version=<mcu>-v1.19.0-lou-14-rc variant=wio-e5_repeater-rc
+Xiao_C3_repeater rc flags='-DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_FILTER=1 -DNO_FORK_LADDER=1' version=<mcu>-v1.19.0-lou-14-rc variant=Xiao_C3_repeater-rc
+RAK_3x72_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-asar variant=RAK_3x72_repeater-asar
+Tenstar_C3_sx1262_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-asar variant=Tenstar_C3_sx1262_repeater-asar
+Tenstar_C3_sx1268_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-asar variant=Tenstar_C3_sx1268_repeater-asar
+Tiny_Relay_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-asar variant=Tiny_Relay_repeater-asar
+wio-e5-mini_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_FILTER=1' version=<mcu>-v1.19.0-lou-14-asar variant=wio-e5-mini_repeater-asar
+wio-e5_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1' version=<mcu>-v1.19.0-lou-14-asar variant=wio-e5_repeater-asar
+Xiao_C3_repeater asar flags='-DWITH_AUTO_SCOPE=1 -DWITH_AUTO_REPLY=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_RETX=1' version=<mcu>-v1.19.0-lou-14-asar variant=Xiao_C3_repeater-asar
+RAK_3x72_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_FILTER=1 -DNO_FORK_LADDER=1' version=<mcu>-v1.19.0-lou-14-asrc variant=RAK_3x72_repeater-asrc
+Tenstar_C3_sx1262_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_RETX=1' version=<mcu>-v1.19.0-lou-14-asrc variant=Tenstar_C3_sx1262_repeater-asrc
+Tenstar_C3_sx1268_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1' version=<mcu>-v1.19.0-lou-14-asrc variant=Tenstar_C3_sx1268_repeater-asrc
+Tiny_Relay_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_FILTER=1 -DNO_FORK_LADDER=1' version=<mcu>-v1.19.0-lou-14-asrc variant=Tiny_Relay_repeater-asrc
+wio-e5_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_FILTER=1 -DNO_FORK_LADDER=1' version=<mcu>-v1.19.0-lou-14-asrc variant=wio-e5_repeater-asrc
+Xiao_C3_repeater asrc flags='-DWITH_AUTO_SCOPE=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1 -DNO_FORK_AT=1 -DNO_FORK_LADDER=1' version=<mcu>-v1.19.0-lou-14-asrc variant=Xiao_C3_repeater-asrc
+Tenstar_C3_sx1268_repeater arrc flags='-DWITH_AUTO_REPLY=1 -DWITH_MQTT_COMMAND=1 -DNO_FORK_GET_CONFIG=1 -DNO_FORK_RETX=1 -DNO_FORK_FILTER=1 -DNO_FORK_AT=1 -DNO_FORK_TRIGGER=1 -DNO_FORK_MESH_CLOCK=1 -DNO_FORK_LADDER=1' version=<mcu>-v1.19.0-lou-14-arrc variant=Tenstar_C3_sx1268_repeater-arrc
